@@ -1,0 +1,24 @@
+name: update-tb-data
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['data/**']   # evite la boucle avec le commit auto de data/tb_fr.json
+  workflow_dispatch:
+  schedule:
+    - cron: "0 12 * * *"    # 12:00 UTC : recupere le DA publie vers 13h Paris
+    - cron: "20 * * * *"    # toutes les heures : refresh intraday
+permissions:
+  contents: write
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python scripts/fetch_tb.py
+      - uses: stefanzweifel/git-auto-commit-action@v5
+        with:
+          file_pattern: data/tb_fr.json
+          commit_message: "chore(data): maj TB1/TB2 France (DA + intraday)"

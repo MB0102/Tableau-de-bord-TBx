@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>TB1 / TB2 France - Day-Ahead vs Intraday</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
+<style>
+  :root { --bg:#0e1116; --panel:#171b22; --border:#262c36; --text:#e6e9ef; --muted:#8b94a3; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.5 system-ui, "Segoe UI", Roboto, sans-serif; }
+  header { padding:20px 24px 8px; }
+  h1 { font-size:20px; margin:0 0 4px; }
+  .sub { color:var(--muted); font-size:13px; }
+  .controls { display:flex; flex-wrap:wrap; gap:12px; align-items:end; padding:12px 24px; }
+  label { display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--muted); }
+  input, select, button { background:var(--panel); color:var(--text); border:1px solid var(--border); border-radius:8px; padding:7px 10px; font:inherit; }
+  button { cursor:pointer; background:#2563eb; border-color:#2563eb; font-weight:600; }
+  .badges { display:flex; gap:8px; padding:0 24px 8px; flex-wrap:wrap; }
+  .badge { font-size:12px; padding:3px 10px; border-radius:999px; border:1px solid var(--border); color:var(--muted); }
+  .badge.ok { color:#34d399; border-color:#065f46; }
+  .badge.warn { color:#fbbf24; border-color:#92400e; }
+  .kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:12px; padding:8px 24px; }
+  .kpi { background:var(--panel); border:1px solid var(--border); border-radius:12px; padding:12px 14px; }
+  .kpi .t { font-size:12px; color:var(--muted); }
+  .kpi .v { font-size:22px; font-weight:700; margin-top:2px; }
+  .kpi .u { font-size:11px; color:var(--muted); }
+  .grid { display:grid; grid-template-columns:1fr; gap:16px; padding:8px 24px; }
+  @media (min-width:1100px){ .grid.two { grid-template-columns:1fr 1fr; } }
+  .card { background:var(--panel); border:1px solid var(--border); border-radius:12px; padding:14px; }
+  .card h2 { font-size:14px; margin:0 0 10px; color:var(--muted); font-weight:600; }
+  table { width:100%; border-collapse:collapse; font-size:12.5px; }
+  th, td { text-align:right; padding:6px 8px; border-bottom:1px solid var(--border); }
+  th:first-child, td:first-child { text-align:left; }
+  th { color:var(--muted); font-weight:600; }
+  .scroll { max-height:340px; overflow:auto; }
+  details { padding:8px 24px 16px; color:var(--muted); font-size:13px; }
+  summary { cursor:pointer; color:var(--text); font-weight:600; }
+  a { color:#60a5fa; }
+  code { background:#0b0e12; padding:1px 5px; border-radius:5px; font-size:12px; }
+  footer { padding:0 24px 28px; color:var(--muted); font-size:12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>TB1 / TB2 France : Day-Ahead vs Intraday</h1>
+  <div class="sub">Spreads top-bottom journaliers (methodologie Modo Energy) sur les prix EPEX SPOT zone France, en EUR/MWh par jour (= EUR/MW/jour).</div>
+</header>
+
+<div class="controls">
+  <label>Periode
+    <select id="range">
+      <option value="7">7 jours</option>
+      <option value="30" selected>30 jours</option>
+      <option value="90">90 jours</option>
+      <option value="365">1 an</option>
+    </select>
+  </label>
+  <label>Granularite du benchmark
+    <select id="gran">
+      <option value="60" selected>Horaire (comme Modo)</option>
+      <option value="15">15 minutes</option>
+    </select>
+  </label>
+  <label>Jour (profil horaire)
+    <input type="date" id="dayPick" />
+  </label>
+  <button id="refresh">Actualiser</button>
+</div>
+<div class="badges">
+  <span class="badge" id="bDA">DA : ...</span>
+  <span class="badge" id="bID">ID : ...</span>
+  <span class="badge" id="bJSON">data/tb_fr.json : ...</span>
+</div>
+
+<div class="kpis" id="kpis"></div>
+<div class="grid two">
+  <div class="card"><h2>Spreads TB1 / TB2 journaliers : DA vs Intraday</h2><canvas id="cDaily"></canvas></div>
+  <div class="card"><h2>Profil horaire du jour selectionne</h2><canvas id="cProfile"></canvas></div>
+</div>
+<div class="grid">
+  <div class="card"><h2>Historique journalier</h2><div class="scroll"><table id="tbl">
+    <thead><tr><th>Date</th><th>TB1 DA</th><th>TB2 DA</th><th>TB1 ID</th><th>TB2 ID</th><th>TB2 ID/DA</th></tr></thead>
+    <tbody></tbody></table></div></div>
+</div>
+
+<details>
+  <summary>Sources de donnees, configuration et methodologie</summary>
+  <ul>
+    <li><b>Day-ahead (lecture directe navigateur)</b> : API energy-charts.info, <code>GET /price?bzn=FR</code>, pas 15 min, CORS ouvert, CC BY 4.0 (attribution energy-charts.info / Bundesnetzagentur | SMARD.de). Limite ~2 req/min : la page fait <b>une seule requete</b> par plage et met le resultat en cache <code>localStorage</code> (1 h). Doc : <a href="https://api.energy-charts.info/llms-full.txt">llms-full.txt</a>.</li>
+    <li><b>Intraday + historique consolide</b> : fichier <code>data/tb_fr.json</code> produit par le workflow GitHub Actions (<code>.github/workflows/update-data.yml</code> + <code>scripts/fetch_tb.py</code>), qui interroge l'API RTE Wholesale Market (compte gratuit sur data.rte-france.com, abonnement API, OAuth2) ; ressource EPEX publiee aussi sur <a href="https://www.data.gouv.fr/datasets/wholesale-market">data.gouv.fr (wholesale-market)</a>. Secrets a renseigner dans Settings &gt; Secrets &gt; Actions : <code>RTE_CLIENT_ID</code>, <code>RTE_CLIENT_SECRET</code>. Sans ce fichier, l'intraday affiche "non configure".</li>
+    <li><b>Backup DA cote serveur</b> : ENTSO-E Transparency, <code>documentType=A44</code>, domaine <code>10YFR-RTE------C</code>, token gratuit (pas de CORS, donc serveur uniquement).</li>
+    <li><b>Intraday officiel EPEX</b> : payant (Continuous Intraday Market Data API via <a href="https://webshop.eex-group.com/epex-spot-public-market-data">EEX webshop</a>), possible via secrets GitHub Actions.</li>
+    <li><b>Methodologie TB</b> : <a href="https://modoenergy.com/benchmarks/methodology/spread/tbs">Modo Energy, TBs Methodology</a>. TB1 = periode la plus chere - la moins chere ; TB2 = somme des 2 plus cheres - somme des 2 moins cheres ; jour calendaire local (Europe/Paris) ; si le pas de marche est plus fin que le benchmark, on moyenne d'abord (15 min -&gt; horaire). Valeur annualisee Modo = spread journalier x 365.</li>
+  </ul>
+</details>
+<footer>
+  Prix day-ahead : energy-charts.info / donnees EPEX SPOT, licence CC BY 4.0 (attribution requise). Donnees intraday : API RTE Wholesale Market (donnees EPEX SPOT SE / Nord Pool AS, usage interne uniquement). Methodologie TB : Modo Energy. Page 100% statique, calculs faits cote client.
+</footer>
+
+<script>
+"use strict";
+/* ================= CONFIG ================= */
+var CONFIG = { zone: "FR", tz: "Europe/Paris", dataJson: "data/tb_fr.json" };
+function $(id) { return document.getElementById(id); }
+var state = { da: [], id: [], charts: {} };
+
+var fmtPHM = new Intl.DateTimeFormat("en-CA", { timeZone: CONFIG.tz, year:"numeric", month:"2-digit", day:"2-digit", hour:"2-digit", minute:"2-digit", hourCycle:"h23" });
+var fmtD  = new Intl.DateTimeFormat("en-CA", { timeZone: CONFIG.tz, year:"numeric", month:"2-digit", day:"2-digit" });
+function dayHour(tsSec) {
+  var p = {};
+  var parts = fmtPHM.formatToParts(tsSec * 1000);
+  for (var i = 0; i < parts.length; i++) p[parts[i].type] = parts[i].value;
+  return { day: p.year + "-" + p.month + "-" + p.day, hour: +p.hour, minute: +p.minute };
+}
+var store = {
+  get: function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+  set: function (k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+};
+
+/* ============ SOURCES ============ */
+function rangeDays() {
+  var n = +$("range").value, now = new Date();
+  return { start: fmtD.format(new Date(now - (n - 1) * 864e5)), end: fmtD.format(new Date(now + 864e5)) };
+}
+function fetchDA(start, end) {
+  var url = "https://api.energy-charts.info/price?bzn=" + CONFIG.zone + "&start=" + start + "&end=" + end;
+  var ck = "tbda_" + CONFIG.zone + "_" + start + "_" + end;
+  var c = store.get(ck);
+  if (c) { var j0 = JSON.parse(c); if (Date.now() - j0.at < 36e5) return Promise.resolve(j0.points); }
+  var tries = 0;
+  function go() {
+    return fetch(url).then(function (res) {
+      if (res.status === 429 && tries < 3) {
+        tries++;
+        var ra = parseInt(res.headers.get("Retry-After")) || 15;
+        return new Promise(function (r) { setTimeout(r, ra * 1000); }).then(go);
+      }
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      return res.json();
+    });
+  }
+  return go().then(function (j) {
+    var points = j.unix_seconds.map(function (t, i) { return { t: t, p: j.price[i] }; }).filter(function (x) { return x.p != null; });
+    store.set(ck, JSON.stringify({ at: Date.now(), points: points }));
+    return points;
+  });
+}
+
+/* ============ CALCUL TB ============ */
+function bucket(points, stepMin) {           /* day -> Map(slot -> [sum, count]) */
+  var days = new Map();
+  for (var i = 0; i < points.length; i++) {
+    var pt = points[i];
+    var dh = dayHour(pt.t);
+    var slot = stepMin === 60 ? dh.hour : dh.hour * 4 + Math.floor(dh.minute / 15);
+    if (!days.has(dh.day)) days.set(dh.day, new Map());
+    var m = days.get(dh.day);
+    if (!m.has(slot)) m.set(slot, [0, 0]);
+    var s = m.get(slot); s[0] += pt.p; s[1]++;
+  }
+  return days;
+}
+function dailyTB(points, stepMin) {
+  var out = [];
+  var days = bucket(points, stepMin);
+  var keys = Array.from(days.keys()).sort();
+  for (var k = 0; k < keys.length; k++) {
+    var day = keys[k], m = days.get(day);
+    var slots = Array.from(m.keys()).sort(function (a, b) { return a - b; });
+    var avgs = slots.map(function (sl) { var v = m.get(sl); return v[0] / v[1]; });
+    if (avgs.length < 2) continue;
+    var s = avgs.slice().sort(function (a, b) { return b - a; }), n = s.length;
+    out.push({ day: day, tb1: s[0] - s[n - 1], tb2: (s[0] + s[1]) - (s[n - 2] + s[n - 1]) });
+  }
+  return out;
+}
+
+/* ============ RENDU ============ */
+function renderKpis(dDA, dID) {
+  var last = dDA[dDA.length - 1];
+  var lastId = last ? (dID.find(function (d) { return d.day === last.day; }) || null) : null;
+  var cards = [
+    ["TB2 DA (dernier jour)", last ? last.tb2.toFixed(1) : "n/a"],
+    ["TB1 DA", last ? last.tb1.toFixed(1) : "n/a"],
+    ["TB2 ID", lastId ? lastId.tb2.toFixed(1) : "n/a"],
+    ["TB1 ID", lastId ? lastId.tb1.toFixed(1) : "n/a"],
+    ["TB2 ID / TB2 DA", (last && lastId) ? (lastId.tb2 / last.tb2).toFixed(2) + "x" : "n/a"]
+  ];
+  $("kpis").innerHTML = cards.map(function (c) {
+    return '<div class="kpi"><div class="t">' + c[0] + '</div><div class="v">' + c[1] +
+      '</div><div class="u">EUR/MWh = EUR/MW/jour' + (last ? " · " + last.day : "") + "</div></div>";
+  }).join("");
+}
+function renderDaily(dDA, dID) {
+  if (!window.Chart) return;
+  var labels = dDA.map(function (d) { return d.day.slice(5); });
+  var byId = new Map(dID.map(function (d) { return [d.day, d]; }));
+  function pick(key) {
+    return dDA.map(function (d) { var x = byId.get(d.day); return x ? +x[key].toFixed(1) : null; });
+  }
+  var ds = [
+    { label: "TB2 DA", data: dDA.map(function (d) { return +d.tb2.toFixed(1); }), borderColor: "#818cf8", tension: .25 },
+    { label: "TB1 DA", data: dDA.map(function (d) { return +d.tb1.toFixed(1); }), borderColor: "#f59e0b", tension: .25 },
+    { label: "TB2 ID", data: pick("tb2"), borderColor: "#3b82f6", borderDash: [6, 4], tension: .25 },
+    { label: "TB1 ID", data: pick("tb1"), borderColor: "#fb923c", borderDash: [6, 4], tension: .25 }
+  ];
+  if (state.charts.daily) state.charts.daily.destroy();
+  state.charts.daily = new Chart($("cDaily"), { type: "line", data: { labels: labels, datasets: ds },
+    options: { responsive: true, plugins: { legend: { labels: { color: "#e6e9ef" } } },
+      scales: { x: { ticks: { color: "#8b94a3" } }, y: { ticks: { color: "#8b94a3" }, title: { display: true, text: "EUR/MWh/jour", color: "#8b94a3" } } } } });
+}
+function renderProfile(dDA) {
+  if (!window.Chart) return;
+  var day = $("dayPick").value || (dDA.length ? dDA[dDA.length - 1].day : null);
+  if (day && !$("dayPick").value) { $("dayPick").value = day; $("dayPick").max = day; }
+  var hDA = day ? bucket(state.da, 60).get(day) : null;
+  var hID = day ? bucket(state.id, 60).get(day) : null;
+  var labels = Array.from({ length: 24 }, function (_, i) { return String(i).padStart(2, "0") + "h"; });
+  function val(h, i) { return (h && h.has(i)) ? +(h.get(i)[0] / h.get(i)[1]).toFixed(1) : null; }
+  var da = labels.map(function (_, i) { return val(hDA, i); });
+  var id = labels.map(function (_, i) { return val(hID, i); });
+  if (state.charts.prof) state.charts.prof.destroy();
+  state.charts.prof = new Chart($("cProfile"), { type: "bar",
+    data: { labels: labels, datasets: [
+      { label: "Day-ahead (EUR/MWh)", data: da, backgroundColor: "#818cf8" },
+      { label: "Intraday (EUR/MWh)", type: "line", data: id, borderColor: "#3b82f6", tension: .25 }
+    ] },
+    options: { responsive: true, plugins: { legend: { labels: { color: "#e6e9ef" } } },
+      scales: { x: { ticks: { color: "#8b94a3" } }, y: { ticks: { color: "#8b94a3" }, title: { display: true, text: "EUR/MWh", color: "#8b94a3" } } } } });
+}
+function renderTable(dDA, dID) {
+  var byId = new Map(dID.map(function (d) { return [d.day, d]; }));
+  var tb = $("tbl").querySelector("tbody"); tb.innerHTML = "";
+  var rows = dDA.slice().reverse();
+  for (var i = 0; i < rows.length; i++) {
+    var d = rows[i], x = byId.get(d.day);
+    var tr = document.createElement("tr");
+    tr.innerHTML = "<td>" + d.day + "</td><td>" + d.tb1.toFixed(1) + "</td><td>" + d.tb2.toFixed(1) + "</td><td>" +
+      (x ? x.tb1.toFixed(1) : "n/a") + "</td><td>" + (x ? x.tb2.toFixed(1) : "n/a") + "</td><td>" +
+      (x ? (x.tb2 / d.tb2).toFixed(2) + "x" : "n/a") + "</td>";
+    tb.appendChild(tr);
+  }
+}
+function render() {
+  var step = +$("gran").value;
+  var dDA = dailyTB(state.da, step), dID = dailyTB(state.id, step);
+  renderKpis(dDA, dID);
+  renderDaily(dDA, dID);
+  renderProfile(dDA);
+  renderTable(dDA, dID);
+}
+
+/* ============ CHARGEMENT ============ */
+function load() {
+  var r = rangeDays();
+  var da = [];
+  fetchDA(r.start, r.end).then(function (points) {
+    da = points;
+    $("bDA").textContent = "DA : energy-charts.info (live, " + da.length + " pts 15 min)";
+    $("bDA").className = "badge ok";
+  }).catch(function (e) {
+    $("bDA").textContent = "DA : erreur energy-charts (" + e.message + ")";
+    $("bDA").className = "badge warn";
+  }).finally(function () {
+    return fetch(CONFIG.dataJson, { cache: "no-store" }).then(function (res) {
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      return res.json();
+    }).then(function (j) {
+      if (!da.length && j.da) da = j.da.map(function (pt) { return { t: pt[0], p: pt[1] }; });
+      state.id = (j.id || []).map(function (pt) { return { t: pt[0], p: pt[1] }; });
+      $("bJSON").textContent = "data/tb_fr.json : present (genere le " + new Date(j.generated_at).toLocaleString("fr-FR") + ")";
+      $("bJSON").className = "badge ok";
+    }).catch(function () {
+      $("bJSON").textContent = "data/tb_fr.json : absent (sera genere par le workflow GitHub Actions)";
+      $("bJSON").className = "badge warn";
+    }).finally(function () {
+      $("bID").textContent = state.id.length ? "ID : data/tb_fr.json (" + state.id.length + " pts)" : "ID : non configure (voir workflow GitHub Actions + secrets RTE)";
+      $("bID").className = "badge " + (state.id.length ? "ok" : "warn");
+      state.da = da;
+      render();
+    });
+  });
+}
+$("refresh").onclick = load;
+$("range").onchange = load;
+$("gran").onchange = render;
+$("dayPick").onchange = render;
+load();
+</script>
+</body>
+</html>
