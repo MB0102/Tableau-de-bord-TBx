@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>TB1 / TB2, France (EPEX SPOT) : version Tufte</title>
+<style>
+  :root { --ink:#111; --mut:#666; --accent:#1f6fb2; --paper:#fff; }
+  * { box-sizing:border-box; }
+  html { background:var(--paper); }
+  body { margin:0; color:var(--ink); background:var(--paper);
+         font:16px/1.45 Georgia, "Iowan Old Style", "Times New Roman", serif; }
+  main { max-width:980px; margin:0 auto; padding:28px 28px 44px; }
+  h1 { font-size:24px; font-weight:normal; margin:0 0 4px; }
+  .lede { color:var(--mut); font-size:14px; margin:0 0 14px; }
+  .lede a { color:var(--accent); text-decoration:none; border-bottom:1px solid #c9dcf0; }
+  .badge { font-size:12px; color:var(--mut); }
+  .badge.ok { color:#1a7f37; } .badge.warn { color:#9a6700; }
+  h2 { font-size:12.5px; font-weight:normal; text-transform:uppercase; letter-spacing:.12em;
+       color:var(--mut); margin:30px 0 8px; padding-bottom:4px; border-bottom:1px solid var(--ink); }
+  .controls { font-size:13.5px; color:var(--mut); margin:0 0 10px; }
+  .controls select, .controls input { font:inherit; font-size:13.5px; color:var(--ink); background:transparent;
+       border:none; border-bottom:1px solid #bbb; padding:0 2px; border-radius:0; }
+  .controls button { font:inherit; font-size:13.5px; background:none; border:none; border-bottom:1px solid var(--ink);
+       cursor:pointer; padding:0 2px; color:var(--ink); }
+  .note { font-size:12.5px; color:var(--mut); margin-top:6px; }
+  .note a { color:var(--accent); text-decoration:none; border-bottom:1px solid #c9dcf0; }
+  svg { display:block; width:100%; height:auto; }
+  .kpis { display:flex; flex-wrap:wrap; gap:34px; margin:14px 0 2px; }
+  .kpi .lab { font-size:11px; text-transform:uppercase; letter-spacing:.1em; color:var(--mut); margin-bottom:2px; }
+  .kpi svg { display:block; width:110px; height:26px; }
+  table { border-collapse:collapse; width:100%; font-size:13.5px; font-variant-numeric:tabular-nums;
+          margin-top:6px; border-top:2px solid var(--ink); }
+  caption { caption-side:top; text-align:left; font-size:12.5px; color:var(--mut); padding-bottom:6px; }
+  th { font-weight:normal; text-transform:uppercase; letter-spacing:.08em; font-size:10.5px; color:var(--mut);
+       text-align:right; padding:4px 8px; border-bottom:1px solid var(--ink); }
+  th:first-child, td:first-child { text-align:left; }
+  td { text-align:right; padding:3px 8px; }
+  tbody tr:last-child td { border-bottom:2px solid var(--ink); }
+  .scroll { max-height:380px; overflow:auto; }
+  footer { margin-top:34px; font-size:12.5px; color:var(--mut); border-top:1px solid #e8e8e8; padding-top:10px; }
+  footer a { color:var(--accent); text-decoration:none; border-bottom:1px solid #c9dcf0; }
+  code { font-size:12px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>TB1 / TB2, France (EPEX SPOT)</h1>
+  <p class="lede">Spreads top-bottom journaliers, day-ahead vs intraday, en €/MWh/jour (= €/MW/jour).
+    Version Tufte : data-ink maximal, labels directs en bout de courbe, axes range-frame, SVG sans aucune dépendance externe
+    · <a href="index.html">version classique</a> ·
+    <span class="badge" id="bDA">DA : …</span> <span class="badge" id="bID">ID : …</span></p>
+
+  <p class="controls">
+    période <select id="range"><option value="7">7 j</option><option value="30" selected>30 j</option><option value="90">90 j</option><option value="365">1 an</option></select>
+    · granularité <select id="gran"><option value="60" selected>horaire</option><option value="15">15 min</option></select>
+    · jour <input type="date" id="dayPick" />
+    · <button id="refresh">actualiser</button>
+  </p>
+
+  <p id="ledeStats" class="note"></p>
+  <div id="kpis" class="kpis"></div>
+
+  <h2>Spreads journaliers : TB2 (panneau haut), TB1 (panneau bas)</h2>
+  <svg id="cDaily" viewBox="0 0 980 300" role="img" aria-label="TB1 et TB2 journaliers, day-ahead vs intraday"></svg>
+  <p class="note">Lecture directe en bout de courbe : day-ahead en noir, intraday en bleu. Jour calendaire Europe/Paris ;
+    benchmark horaire = moyenne des pas 15 min (méthodologie <a href="https://modoenergy.com/benchmarks/methodology/spread/tbs">Modo Energy</a>).</p>
+
+  <h2>Profil horaire du jour sélectionné</h2>
+  <svg id="cProfile" viewBox="0 0 980 220" role="img" aria-label="Profil horaire des prix day-ahead et intraday"></svg>
+  <p class="note">Barres day-ahead (€/MWh), base zéro. Noir = 2 heures les plus chères, gris = 2 heures les moins chères :
+    TB1 = max − min, TB2 = (somme des noires) − (somme des grises). Ligne bleue = intraday horaire si disponible.</p>
+
+  <h2>Historique journalier</h2>
+  <div class="scroll">
+  <table id="tbl">
+    <caption>€/MWh/jour, tri décroissant. « n/a » = intraday non alimenté (secrets RTE à renseigner).</caption>
+    <thead><tr><th>Date</th><th>TB1 DA</th><th>TB2 DA</th><th>TB1 ID</th><th>TB2 ID</th><th>TB2 ID/DA</th></tr></thead>
+    <tbody></tbody>
+  </table>
+  </div>
+
+  <footer>
+    Sources : day-ahead en direct via <a href="https://api.energy-charts.info/llms-full.txt">api.energy-charts.info/price?bzn=FR</a>
+    (pas 15 min, CORS ouvert, licence CC BY 4.0, attribution energy-charts.info / Bundesnetzagentur | SMARD.de, cache local 1 h pour respecter la limite ~2 req/min) ;
+    historique + intraday via <code>data/tb_fr.json</code> produit par le workflow GitHub Actions du
+    <a href="https://github.com/MB0102/Tableau-de-bord-TBx">repo</a> (API RTE « Wholesale Market », données EPEX SPOT SE / Nord Pool AS, usage interne).
+    Méthodologie TB : <a href="https://modoenergy.com/benchmarks/methodology/spread/tbs">Modo Energy</a>.
+    Page 100% statique, calculs faits côté client, aucun traceur.
+  </footer>
+</main>
+
+<script>
+"use strict";
+/* ============ CONFIG ============ */
+const CONFIG = { zone: "FR", tz: "Europe/Paris", dataJson: "data/tb_fr.json" };
+const INK = "#111111", ACCENT = "#1f6fb2", GRAY = "#8c8c8c", LGRAY = "#e3e3e3";
+const $ = id => document.getElementById(id);
+const state = { da: [], id: [] };
+
+const fmtPHM = new Intl.DateTimeFormat("en-CA", { timeZone: CONFIG.tz, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+const fmtD = new Intl.DateTimeFormat("en-CA", { timeZone: CONFIG.tz, year: "numeric", month: "2-digit", day: "2-digit" });
+function dayHour(ts) {
+  const p = {};
+  for (const x of fmtPHM.formatToParts(ts * 1000)) p[x.type] = x.value;
+  return { day: p.year + "-" + p.month + "-" + p.day, hour: +p.hour, minute: +p.minute };
+}
+const fr1 = n => n.toLocaleString("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const fr2 = n => n.toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+};
+
+/* ============ SOURCES ============ */
+function rangeDays() {
+  const n = +$("range").value, now = new Date();
+  return { start: fmtD.format(new Date(now - (n - 1) * 864e5)), end: fmtD.format(new Date(now + 864e5)) };
+}
+async function fetchDA(start, end) {
+  const url = "https://api.energy-charts.info/price?bzn=" + CONFIG.zone + "&start=" + start + "&end=" + end;
+  const ck = "tbda_" + CONFIG.zone + "_" + start + "_" + end;
+  const c = store.get(ck);
+  if (c) { const j = JSON.parse(c); if (Date.now() - j.at < 36e5) return j.points; }
+  let tries = 0;
+  for (;;) {
+    const res = await fetch(url);
+    if (res.status === 429 && tries < 3) {
+      tries++;
+      const ra = parseInt(res.headers.get("Retry-After")) || 15;
+      await new Promise(r => setTimeout(r, ra * 1000));
+      continue;
+    }
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const j = await res.json();
+    const points = j.unix_seconds.map((t, i) => ({ t, p: j.price[i] })).filter(x => x.p != null);
+    store.set(ck, JSON.stringify({ at: Date.now(), points }));
+    return points;
+  }
+}
+
+/* ============ CALCUL TB ============ */
+function bucket(points, stepMin) {
+  const days = new Map();
+  for (const pt of points) {
+    const dh = dayHour(pt.t);
+    const slot = stepMin === 60 ? dh.hour : dh.hour * 4 + Math.floor(dh.minute / 15);
+    if (!days.has(dh.day)) days.set(dh.day, new Map());
+    const m = days.get(dh.day);
+    if (!m.has(slot)) m.set(slot, [0, 0]);
+    const s = m.get(slot); s[0] += pt.p; s[1]++;
+  }
+  return days;
+}
+function dailyTB(points, stepMin) {
+  const out = [];
+  const days = bucket(points, stepMin);
+  const keys = Array.from(days.keys()).sort();
+  for (const day of keys) {
+    const m = days.get(day);
+    const slots = Array.from(m.keys()).sort((a, b) => a - b);
+    const avgs = slots.map(sl => { const v = m.get(sl); return v[0] / v[1]; });
+    if (avgs.length < 2) continue;
+    const s = avgs.slice().sort((a, b) => b - a);
+    const n = s.length;
+    out.push({ day: day, tb1: s[0] - s[n - 1], tb2: (s[0] + s[1]) - (s[n - 2] + s[n - 1]) });
+  }
+  return out;
+}
+function niceTicks(min, max, k) {
+  if (min === max) { min -= 1; max += 1; }
+  const span = max - min, step0 = span / k;
+  const mag = Math.pow(10, Math.floor(Math.log10(step0)));
+  const norm = step0 / mag;
+  const step = (norm >= 5 ? 10 : norm >= 2 ? 5 : norm >= 1 ? 2 : 1) * mag;
+  const out = [];
+  for (let v = Math.ceil(min / step) * step; v <= max + 1e-9; v += step) out.push(v);
+  return out;
+}
+const uniq = arr => [...new Set(arr.map(v => +v.toFixed(6)))];
+
+/* ============ SVG (inerte : aucun script ni gestionnaire dans le SVG) ============ */
+function el(tag, attrs, text) {
+  let s = "<" + tag;
+  for (const k in attrs) s += " " + k + '="' + attrs[k] + '"';
+  s += ">";
+  if (text != null) s += text;
+  return s + "</" + tag + ">";
+}
+function linePath(arr, x, y, color) {
+  let d = "", pen = false;
+  arr.forEach((v, i) => {
+    if (v == null) { pen = false; return; }
+    d += (pen ? "L" : "M") + x(i).toFixed(1) + " " + y(v).toFixed(1) + " ";
+    pen = true;
+  });
+  if (!d) return "";
+  return el("path", { d: d.trim(), fill: "none", stroke: color, "stroke-width": 1.5, "stroke-linejoin": "round", "stroke-linecap": "round" });
+}
+
+/* ============ RENDU ============ */
+function renderKpis(dDA, dID) {
+  const last = dDA[dDA.length - 1];
+  const lastId = last ? (dID.find(d => d.day === last.day) || null) : null;
+  $("ledeStats").textContent = last
+    ? "Dernier jour (" + last.day + ") : TB2 DA = " + fr1(last.tb2) + " €/MWh, TB1 DA = " + fr1(last.tb1) + " €/MWh ; intraday : " +
+      (lastId ? "TB2 ID = " + fr1(lastId.tb2) + ", TB1 ID = " + fr1(lastId.tb1) + ", ratio ID/DA = " + fr2(lastId.tb2 / last.tb2) + "×" : "n/a (secrets RTE non configurés)")
+    : "Aucune donnée.";
+  const items = [
+    ["TB2 day-ahead", dDA.map(d => d.tb2), INK],
+    ["TB1 day-ahead", dDA.map(d => d.tb1), INK],
+    ["TB2 intraday", dID.map(d => d.tb2), ACCENT],
+    ["TB1 intraday", dID.map(d => d.tb1), ACCENT]
+  ];
+  let html = "";
+  for (const it of items) {
+    const lab = it[0], vals = it[1], color = it[2];
+    if (!vals.length) { html += '<div class="kpi"><div class="lab">' + lab + '</div><div class="note">n/a</div></div>'; continue; }
+    const w = 110, h = 26, min = Math.min.apply(null, vals), max = Math.max.apply(null, vals);
+    const x = i => 2 + (vals.length === 1 ? w / 2 - 2 : i * (w - 12) / (vals.length - 1));
+    const y = v => h - 3 - (max === min ? (h - 6) / 2 : (v - min) / (max - min) * (h - 6));
+    let d = "";
+    vals.forEach((v, i) => { d += (i ? "L" : "M") + x(i).toFixed(1) + " " + y(v).toFixed(1) + " "; });
+    html += '<div class="kpi"><div class="lab">' + lab + '</div>' +
+      '<svg width="' + w + '" height="' + h + '" viewBox="0 0 ' + w + ' ' + h + '" aria-hidden="true">' +
+      el("path", { d: d.trim(), fill: "none", stroke: color, "stroke-width": 1.2 }) +
+      el("circle", { cx: x(vals.length - 1).toFixed(1), cy: y(vals[vals.length - 1]).toFixed(1), r: 2.2, fill: color }) +
+      '</svg><div style="font-size:15px">' + fr1(vals[vals.length - 1]) + ' <span class="note">€/MWh</span></div></div>';
+  }
+  $("kpis").innerHTML = html;
+}
+
+function renderDaily(dDA, dID) {
+  const svg = $("cDaily");
+  const W = 980, left = 52, right = 128, top = 22, panelH = 100, gap = 34, bot = 28;
+  const n = dDA.length;
+  if (!n) { svg.innerHTML = ""; return; }
+  const H = top + panelH + gap + panelH + bot;
+  svg.setAttribute("viewBox", "0 0 " + W + " " + H);
+  const plotW = W - left - right;
+  const x = i => left + (n === 1 ? plotW / 2 : i * plotW / (n - 1));
+  const byId = new Map(dID.map(d => [d.day, d]));
+  const panels = [
+    { key: "TB2", da: dDA.map(d => +d.tb2.toFixed(2)), id: dDA.map(d => { const v = byId.get(d.day); return v ? +v.tb2.toFixed(2) : null; }) },
+    { key: "TB1", da: dDA.map(d => +d.tb1.toFixed(2)), id: dDA.map(d => { const v = byId.get(d.day); return v ? +v.tb1.toFixed(2) : null; }) }
+  ];
+  let out = "";
+  panels.forEach((p, pi) => {
+    const y0 = top + pi * (panelH + gap);
+    const vals = p.da.concat(p.id.filter(v => v != null));
+    let min = Math.min.apply(null, vals), max = Math.max.apply(null, vals);
+    if (max - min < 1e-9) { min -= 1; max += 1; }
+    const y = v => y0 + panelH - (v - min) / (max - min) * panelH;
+    const ticks = uniq([min, max].concat(niceTicks(min, max, 3)));
+    out += el("line", { x1: left, y1: y(min).toFixed(1), x2: left, y2: y(max).toFixed(1), stroke: INK, "stroke-width": 1 });
+    for (const t of ticks) {
+      out += el("line", { x1: left - 4, y1: y(t).toFixed(1), x2: left, y2: y(t).toFixed(1), stroke: INK, "stroke-width": 1 });
+      out += el("line", { x1: left, y1: y(t).toFixed(1), x2: left + plotW, y2: y(t).toFixed(1), stroke: "#f2f2f2", "stroke-width": 1 });
+      out += el("text", { x: left - 8, y: (y(t) + 3.5).toFixed(1), "text-anchor": "end", "font-size": 10, fill: "#666" }, fr1(t));
+    }
+    out += el("text", { x: left, y: y0 - 8, "font-size": 11, fill: "#666", "letter-spacing": ".1em" }, (p.key + " · €/MWh/jour").toUpperCase());
+    if (pi === panels.length - 1) {
+      out += el("line", { x1: x(0).toFixed(1), y1: y0 + panelH, x2: x(n - 1).toFixed(1), y2: y0 + panelH, stroke: INK, "stroke-width": 1 });
+      const nt = Math.min(6, n);
+      for (let k = 0; k < nt; k++) {
+        const i = Math.round(k * (n - 1) / Math.max(1, nt - 1));
+        out += el("line", { x1: x(i).toFixed(1), y1: y0 + panelH, x2: x(i).toFixed(1), y2: y0 + panelH + 4, stroke: INK, "stroke-width": 1 });
+        out += el("text", { x: x(i).toFixed(1), y: y0 + panelH + 16, "text-anchor": "middle", "font-size": 10, fill: "#666" }, dDA[i].day.slice(8) + "/" + dDA[i].day.slice(5, 7));
+      }
+    }
+    out += linePath(p.id, x, y, ACCENT);
+    out += linePath(p.da, x, y, INK);
+    const lastDA = p.da[n - 1], lastID = p.id[n - 1];
+    out += el("circle", { cx: x(n - 1).toFixed(1), cy: y(lastDA).toFixed(1), r: 2.6, fill: INK });
+    out += el("text", { x: (x(n - 1) + 8).toFixed(1), y: (y(lastDA) + 4).toFixed(1), "font-size": 11.5, fill: INK }, p.key + " DA " + fr1(lastDA));
+    if (lastID != null) {
+      out += el("circle", { cx: x(n - 1).toFixed(1), cy: y(lastID).toFixed(1), r: 2.6, fill: ACCENT });
+      out += el("text", { x: (x(n - 1) + 8).toFixed(1), y: (y(lastID) - 7).toFixed(1), "font-size": 11.5, fill: ACCENT }, p.key + " ID " + fr1(lastID));
+    }
+  });
+  svg.innerHTML = out;
+}
+
+function renderProfile(dDA) {
+  const svg = $("cProfile");
+  const W = 980, left = 52, right = 96, top = 18, bot = 28, H = 220;
+  svg.setAttribute("viewBox", "0 0 " + W + " " + H);
+  const day = $("dayPick").value || (dDA.length ? dDA[dDA.length - 1].day : null);
+  if (day && !$("dayPick").value) { $("dayPick").value = day; $("dayPick").max = day; }
+  if (!day) { svg.innerHTML = ""; return; }
+  const plotW = W - left - right, plotH = H - top - bot;
+  const hDA = bucket(state.da, 60).get(day), hID = bucket(state.id, 60).get(day);
+  const hourVals = [];
+  for (let i = 0; i < 24; i++) hourVals.push(hDA && hDA.has(i) ? hDA.get(i)[0] / hDA.get(i)[1] : null);
+  const present = hourVals.map((v, i) => ({ v: v, i: i })).filter(o => o.v != null).sort((a, b) => b.v - a.v);
+  if (!present.length) { svg.innerHTML = ""; return; }
+  let max = Math.max.apply(null, present.map(o => o.v));
+  let min = Math.min(0, Math.min.apply(null, present.map(o => o.v)));
+  if (max === min) max = min + 1;
+  const y = v => top + plotH - (v - min) / (max - min) * plotH;
+  let out = "";
+  out += el("line", { x1: left, y1: y(min).toFixed(1), x2: left, y2: y(max).toFixed(1), stroke: INK, "stroke-width": 1 });
+  out += el("line", { x1: left, y1: y(0).toFixed(1), x2: left + plotW, y2: y(0).toFixed(1), stroke: INK, "stroke-width": 1 });
+  for (const t of uniq([min, max, 0].concat(niceTicks(min, max, 3)))) {
+    out += el("line", { x1: left - 4, y1: y(t).toFixed(1), x2: left, y2: y(t).toFixed(1), stroke: INK, "stroke-width": 1 });
+    if (t !== 0) out += el("line", { x1: left, y1: y(t).toFixed(1), x2: left + plotW, y2: y(t).toFixed(1), stroke: "#f2f2f2", "stroke-width": 1 });
+    out += el("text", { x: left - 8, y: (y(t) + 3.5).toFixed(1), "text-anchor": "end", "font-size": 10, fill: "#666" }, fr1(t));
+  }
+  const top2 = new Set(present.slice(0, 2).map(o => o.i));
+  const bot2 = new Set(present.slice(-2).map(o => o.i));
+  const bw = plotW / 24 * 0.72;
+  for (let i = 0; i < 24; i++) {
+    const v = hourVals[i];
+    if (v == null) continue;
+    const bx = left + i * (plotW / 24) + (plotW / 24 - bw) / 2;
+    const fill = top2.has(i) ? INK : bot2.has(i) ? GRAY : LGRAY;
+    const ry = Math.min(y(v), y(0)), rh = Math.abs(y(v) - y(0));
+    out += el("rect", { x: bx.toFixed(1), y: ry.toFixed(1), width: bw.toFixed(1), height: Math.max(rh, 0.5).toFixed(1), fill: fill });
+    if (i % 6 === 0 || i === 23) out += el("text", { x: (left + i * (plotW / 24) + plotW / 48).toFixed(1), y: (y(0) + 15).toFixed(1), "text-anchor": "middle", "font-size": 10, fill: "#666" }, String(i).padStart(2, "0") + "h");
+  }
+  const endV = hourVals[23] != null ? hourVals[23] : present[present.length - 1].v;
+  out += el("text", { x: left + plotW + 8, y: (y(endV) + 4).toFixed(1), "font-size": 11.5, fill: INK }, "DA " + fr1(endV));
+  if (hID) {
+    let d = "", pen = false;
+    for (let i = 0; i < 24; i++) {
+      if (!hID.has(i)) { pen = false; continue; }
+      const v = hID.get(i)[0] / hID.get(i)[1];
+      d += (pen ? "L" : "M") + (left + i * (plotW / 24) + plotW / 48).toFixed(1) + " " + y(v).toFixed(1) + " ";
+      pen = true;
+    }
+    if (d) out += el("path", { d: d.trim(), fill: "none", stroke: ACCENT, "stroke-width": 1.5, "stroke-linejoin": "round" });
+    let li = -1;
+    for (let i = 23; i >= 0; i--) if (hID.has(i)) { li = i; break; }
+    if (li >= 0) {
+      const v = hID.get(li)[0] / hID.get(li)[1];
+      out += el("circle", { cx: (left + li * (plotW / 24) + plotW / 48).toFixed(1), cy: y(v).toFixed(1), r: 2.4, fill: ACCENT });
+      out += el("text", { x: left + plotW + 8, y: (y(v) - 7).toFixed(1), "font-size": 11.5, fill: ACCENT }, "ID " + fr1(v));
+    }
+  }
+  svg.innerHTML = out;
+}
+
+function renderTable(dDA, dID) {
+  const byId = new Map(dID.map(d => [d.day, d]));
+  const tb = $("tbl").querySelector("tbody");
+  tb.innerHTML = "";
+  for (const d of dDA.slice().reverse()) {
+    const x = byId.get(d.day);
+    const tr = document.createElement("tr");
+    tr.innerHTML = "<td>" + d.day + "</td><td>" + fr1(d.tb1) + "</td><td>" + fr1(d.tb2) + "</td><td>" +
+      (x ? fr1(x.tb1) : "n/a") + "</td><td>" + (x ? fr1(x.tb2) : "n/a") + "</td><td>" +
+      (x ? fr2(x.tb2 / d.tb2) + "×" : "n/a") + "</td>";
+    tb.appendChild(tr);
+  }
+}
+
+function render() {
+  const step = +$("gran").value;
+  const dDA = dailyTB(state.da, step), dID = dailyTB(state.id, step);
+  renderKpis(dDA, dID);
+  renderDaily(dDA, dID);
+  renderProfile(dDA);
+  renderTable(dDA, dID);
+}
+
+/* ============ CHARGEMENT ============ */
+async function load() {
+  const r = rangeDays();
+  let da = [];
+  try {
+    da = await fetchDA(r.start, r.end);
+    $("bDA").textContent = "DA : energy-charts.info, " + da.length + " pts 15 min";
+    $("bDA").className = "badge ok";
+  } catch (e) {
+    $("bDA").textContent = "DA : erreur energy-charts (" + e.message + ")";
+    $("bDA").className = "badge warn";
+  }
+  try {
+    const res = await fetch(CONFIG.dataJson, { cache: "no-store" });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const j = await res.json();
+    if (!da.length && j.da) da = j.da.map(pt => ({ t: pt[0], p: pt[1] }));
+    state.id = (j.id || []).map(pt => ({ t: pt[0], p: pt[1] }));
+  } catch (e) { /* fichier absent : intraday non disponible */ }
+  $("bID").textContent = state.id.length ? "ID : data/tb_fr.json, " + state.id.length + " pts" : "ID : n/a (secrets RTE)";
+  $("bID").className = "badge " + (state.id.length ? "ok" : "warn");
+  state.da = da;
+  render();
+}
+// INIT
+$("refresh").onclick = load;
+$("range").onchange = load;
+$("gran").onchange = render;
+$("dayPick").onchange = render;
+load();
+</script>
+</body>
+</html>
