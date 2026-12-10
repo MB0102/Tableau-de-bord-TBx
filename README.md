@@ -41,3 +41,5 @@ python3 -m http.server 8000
 ## Publication (GitHub Pages)
 
 Pages est active en source "Deploy from a branch", branche `main`, dossier `/ (root)`. Le deploiement se re fait automatiquement a chaque push sur `main`.
+
+- 2026-12-10 : prix intraday retenu = colonne « Weight Avg. (€/MWh) » des pages Continuous M7 (fallback « Price (€/MWh) » des IDA1/2/3) ; le statut `data/source_status.json` indique la source par jour (ex `cont15:96`).
