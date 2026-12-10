@@ -39,6 +39,14 @@
   a { color:#60a5fa; }
   code { background:#0b0e12; padding:1px 5px; border-radius:5px; font-size:12px; }
   footer { padding:0 24px 28px; color:var(--muted); font-size:12px; }
+  .note { color:var(--muted); font-size:12px; }
+  @media print {
+    body { background:#fff; color:#000; }
+    .card, .kpi { background:#fff; border-color:#ccc; }
+    .controls, button, details { display:none; }
+    a { color:#000; }
+    .badge { color:#000; border-color:#ccc; }
+  }
 </style>
 </head>
 <body>
@@ -66,6 +74,7 @@
     <input type="date" id="dayPick" />
   </label>
   <button id="refresh">Actualiser</button>
+  <button id="csvBtn" style="background:#2a313d;border-color:#262c36">Exporter CSV</button>
 </div>
 <div class="badges">
   <span class="badge" id="bDA">DA : ...</span>
@@ -74,28 +83,35 @@
 </div>
 
 <div class="kpis" id="kpis"></div>
+<div class="grid">
+  <div class="card"><h2>DA vs ID : nombre de jours (TB plus élevé en day-ahead ou en intraday)</h2>
+    <svg id="cCompare" viewBox="0 0 980 92" style="width:100%;height:auto" role="img" aria-label="Nombre de jours où les TB sont plus élevés en day-ahead ou en intraday"></svg>
+    <div class="note" id="cmpNote"></div></div>
+</div>
 <div class="grid two">
   <div class="card"><h2>Spreads TB1 / TB2 journaliers : DA vs Intraday</h2><canvas id="cDaily"></canvas></div>
-  <div class="card"><h2>Profil horaire du jour selectionne</h2><canvas id="cProfile"></canvas></div>
+  <div class="card"><h2>Profil horaire du jour selectionne</h2><canvas id="cProfile"></canvas><div class="note" id="profNote" style="margin-top:8px"></div></div>
 </div>
 <div class="grid">
   <div class="card"><h2>Historique journalier</h2><div class="scroll"><table id="tbl">
+    <caption class="note" style="text-align:left;padding:6px 8px">EUR/MWh/jour, tri décroissant. « max » = record TB2 DA de la période. « n/a » = intraday non scrapé.</caption>
     <thead><tr><th>Date</th><th>TB1 DA</th><th>TB2 DA</th><th>TB1 ID</th><th>TB2 ID</th><th>TB2 ID/DA</th></tr></thead>
     <tbody></tbody></table></div></div>
 </div>
 
 <details>
   <summary>Sources de donnees, configuration et methodologie</summary>
+  <ul id="diagList"></ul>
   <ul>
     <li><b>Day-ahead (lecture directe navigateur)</b> : API energy-charts.info, <code>GET /price?bzn=FR</code>, pas 15 min, CORS ouvert, CC BY 4.0 (attribution energy-charts.info / Bundesnetzagentur | SMARD.de). Limite ~2 req/min : la page fait <b>une seule requete</b> par plage et met le resultat en cache <code>localStorage</code> (1 h). Doc : <a href="https://api.energy-charts.info/llms-full.txt">llms-full.txt</a>.</li>
-    <li><b>Historique consolide DA</b> : fichier <code>data/tb_fr.json</code> produit par le workflow GitHub Actions (<code>.github/workflows/update-data.yml</code> + <code>scripts/fetch_tb.py</code>). <b>Intraday</b> : scraping des pages publiques <a href="https://www.epexspot.com/en/market-results">Market Results d'EPEX SPOT</a> (Continuous Intraday M7 + encheres IDA, zone FR) par le workflow (usage interne ; l'API RTE v3 ne couvre que le day-ahead J/J+1, et l'intraday trade-level officiel EPEX reste payant).</li>
+    <li><b>Historique consolide DA</b> : fichier <code>data/tb_fr.json</code> produit par le workflow GitHub Actions (<code>.github/workflows/update-data.yml</code> + <code>scripts/fetch_tb.py</code>). <b>Intraday</b> : scraping des pages publiques <a href="https://www.epexspot.com/en/market-results">Market Results d'EPEX SPOT</a> (Continuous Intraday M7, colonne « Weight Avg. (€/MWh) », encheres IDA en secours, zone FR) par le workflow (usage interne ; l'intraday trade-level officiel EPEX reste payant).</li>
     <li><b>Backup DA cote serveur</b> : ENTSO-E Transparency, <code>documentType=A44</code>, domaine <code>10YFR-RTE------C</code>, token gratuit (pas de CORS, donc serveur uniquement).</li>
     <li><b>Intraday officiel EPEX</b> : payant (Continuous Intraday Market Data API via <a href="https://webshop.eex-group.com/epex-spot-public-market-data">EEX webshop</a>), possible via secrets GitHub Actions.</li>
     <li><b>Methodologie TB</b> : <a href="https://modoenergy.com/benchmarks/methodology/spread/tbs">Modo Energy, TBs Methodology</a>. TB1 = periode la plus chere - la moins chere ; TB2 = somme des 2 plus cheres - somme des 2 moins cheres ; jour calendaire local (Europe/Paris) ; si le pas de marche est plus fin que le benchmark, on moyenne d'abord (15 min -&gt; horaire). Valeur annualisee Modo = spread journalier x 365.</li>
   </ul>
 </details>
 <footer>
-  Prix day-ahead : energy-charts.info / donnees EPEX SPOT, licence CC BY 4.0 (attribution requise). Pas de source intraday gratuite (voir ci-dessus). Methodologie TB : Modo Energy. Page 100% statique, calculs faits cote client.
+  Sources : <code>data/tb_fr.json</code> produit par le workflow GitHub Actions du repo ; DA live via api.energy-charts.info/price?bzn=FR (CC BY 4.0) ; intraday : Market Results EPEX SPOT (Weight Avg. continu M7, usage interne). Methodologie TB : Modo Energy. Page 100% statique, calculs cote client, aucun traceur.
 </footer>
 
 <script>
@@ -103,6 +119,13 @@
 /* ================= CONFIG ================= */
 var CONFIG = { zone: "FR", tz: "Europe/Paris", dataJson: "data/tb_fr.json" };
 function $(id) { return document.getElementById(id); }
+function el(tag, attrs, text) {
+  var s = "<" + tag;
+  for (var k in attrs) s += " " + k + '="' + String(attrs[k]).replace(/"/g, "&quot;") + '"';
+  s += ">" + (text == null ? "" : text) + "</" + tag + ">";
+  return s;
+}
+function diagPush(msg) { var ul = $("diagList"); if (ul) ul.innerHTML += "<li>" + msg + "</li>"; }
 var state = { da: [], id: [], charts: {} };
 
 var fmtPHM = new Intl.DateTimeFormat("en-CA", { timeZone: CONFIG.tz, year:"numeric", month:"2-digit", day:"2-digit", hour:"2-digit", minute:"2-digit", hourCycle:"h23" });
@@ -190,16 +213,76 @@ function renderKpis(dDA, dID) {
     ["TB1 DA", last ? last.tb1.toFixed(1) : "n/a"],
     ["TB2 ID", lastId ? lastId.tb2.toFixed(1) : "n/a"],
     ["TB1 ID", lastId ? lastId.tb1.toFixed(1) : "n/a"],
-    ["TB2 ID / TB2 DA", (last && lastId) ? (lastId.tb2 / last.tb2).toFixed(2) + "x" : "n/a"]
+    ["TB2 ID / TB2 DA", (last && lastId) ? (lastId.tb2 / last.tb2).toFixed(2) + "x" : "n/a"],
+    ["TB2 DA annualisé (x365)", last ? Math.round(last.tb2 * 365).toLocaleString("fr-FR") : "n/a"]
   ];
   $("kpis").innerHTML = cards.map(function (c) {
     return '<div class="kpi"><div class="t">' + c[0] + '</div><div class="v">' + c[1] +
       '</div><div class="u">EUR/MWh = EUR/MW/jour' + (last ? " · " + last.day : "") + "</div></div>";
   }).join("");
 }
+var endLabelPlugin = {
+  id: "endLabels",
+  afterDatasetsDraw: function (chart) {
+    var ctx = chart.ctx, placed = [];
+    chart.data.datasets.forEach(function (ds, di) {
+      if (ds.type === "bar") return;
+      var m = chart.getDatasetMeta(di);
+      if (!m || !m.data.length) return;
+      var li = -1;
+      for (var i = m.data.length - 1; i >= 0; i--) if (ds.data[i] != null) { li = i; break; }
+      if (li < 0) return;
+      placed.push({ ly: m.data[li].y, x: m.data[li].x, color: ds.borderColor, lab: ds.label + " " + (+ds.data[li]).toLocaleString("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) });
+    });
+    if (!placed.length) return;
+    placed.sort(function (a, b) { return a.ly - b.ly; });
+    for (var k = 1; k < placed.length; k++) if (placed[k].ly - placed[k - 1].ly < 13) placed[k].ly = placed[k - 1].ly + 13;
+    var top = chart.chartArea.top + 8;
+    if (placed[0].ly < top) { var d0 = top - placed[0].ly; for (var k2 = 0; k2 < placed.length; k2++) placed[k2].ly += d0; }
+    ctx.save();
+    ctx.font = "11px system-ui"; ctx.textAlign = "left"; ctx.textBaseline = "middle";
+    placed.forEach(function (pl) { ctx.fillStyle = pl.color; ctx.fillText(pl.lab, pl.x + 6, pl.ly); });
+    ctx.restore();
+  }
+};
+var selLinePlugin = {
+  id: "selLine",
+  beforeDatasetsDraw: function (chart, args, opts) {
+    if (!opts || opts.index == null || opts.index < 0) return;
+    var m = chart.getDatasetMeta(0);
+    if (!m || !m.data[opts.index]) return;
+    var x = m.data[opts.index].x, ctx = chart.ctx;
+    ctx.save();
+    ctx.strokeStyle = "rgba(230,233,239,.3)"; ctx.setLineDash([2, 3]);
+    ctx.beginPath(); ctx.moveTo(x, chart.chartArea.top); ctx.lineTo(x, chart.chartArea.bottom); ctx.stroke();
+    ctx.restore();
+  }
+};
+var maxAnnotPlugin = {
+  id: "maxAnnot",
+  afterDatasetsDraw: function (chart, args, opts) {
+    if (!opts || !opts.datasets) return;
+    var ctx = chart.ctx;
+    ctx.save(); ctx.font = "10px system-ui";
+    opts.datasets.forEach(function (di) {
+      var ds = chart.data.datasets[di];
+      if (ds.type === "bar") return;
+      var data = ds.data, mi = -1, mv = -Infinity;
+      for (var i = 0; i < data.length; i++) if (data[i] != null && data[i] > mv) { mv = data[i]; mi = i; }
+      if (mi < 0) return;
+      var p = chart.getDatasetMeta(di).data[mi];
+      ctx.strokeStyle = ds.borderColor;
+      ctx.beginPath(); ctx.arc(p.x, p.y, 3.2, 0, Math.PI * 2); ctx.stroke();
+      var dd = (opts.days[mi] || "").split("-");
+      ctx.fillStyle = "#8b94a3"; ctx.textAlign = "center"; ctx.textBaseline = "bottom";
+      ctx.fillText("max " + dd[2] + "/" + dd[1] + "/" + dd[0] + " : " + (+mv).toLocaleString("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }), p.x, p.y - 7);
+    });
+    ctx.restore();
+  }
+};
 function renderDaily(dDA, dID) {
   if (!window.Chart) return;
-  var labels = dDA.map(function (d) { return d.day.slice(5); });
+  var labels = dDA.map(function (d) { return d.day.slice(8) + "/" + d.day.slice(5, 7) + "/" + d.day.slice(2, 4); });
   var byId = new Map(dID.map(function (d) { return [d.day, d]; }));
   function pick(key) {
     return dDA.map(function (d) { var x = byId.get(d.day); return x ? +x[key].toFixed(1) : null; });
@@ -211,9 +294,13 @@ function renderDaily(dDA, dID) {
     { label: "TB1 ID", data: pick("tb1"), borderColor: "#fb923c", borderDash: [6, 4], tension: .25 }
   ];
   if (state.charts.daily) state.charts.daily.destroy();
+  var selIdx = $("dayPick").value ? dDA.findIndex(function (d) { return d.day === $("dayPick").value; }) : -1;
   state.charts.daily = new Chart($("cDaily"), { type: "line", data: { labels: labels, datasets: ds },
-    options: { responsive: true, plugins: { legend: { labels: { color: "#e6e9ef" } } },
-      scales: { x: { ticks: { color: "#8b94a3" } }, y: { ticks: { color: "#8b94a3" }, title: { display: true, text: "EUR/MWh/jour", color: "#8b94a3" } } } } });
+    options: { responsive: true, layout: { padding: { right: 96 } },
+      plugins: { legend: { labels: { color: "#e6e9ef" } }, endLabels: true, selLine: { index: selIdx },
+        maxAnnot: { datasets: [0, 1], days: dDA.map(function (d) { return d.day; }) } },
+      scales: { x: { ticks: { color: "#8b94a3" } }, y: { ticks: { color: "#8b94a3" }, title: { display: true, text: "EUR/MWh/jour", color: "#8b94a3" } } } },
+    plugins: [endLabelPlugin, selLinePlugin, maxAnnotPlugin] });
 }
 function renderProfile(dDA) {
   if (!window.Chart) return;
@@ -231,17 +318,27 @@ function renderProfile(dDA) {
       { label: "Day-ahead (EUR/MWh)", data: da, backgroundColor: "#818cf8" },
       { label: "Intraday (EUR/MWh)", type: "line", data: id, borderColor: "#3b82f6", tension: .25 }
     ] },
-    options: { responsive: true, plugins: { legend: { labels: { color: "#e6e9ef" } } },
-      scales: { x: { ticks: { color: "#8b94a3" } }, y: { ticks: { color: "#8b94a3" }, title: { display: true, text: "EUR/MWh", color: "#8b94a3" } } } } });
+    options: { responsive: true, layout: { padding: { right: 110 } }, plugins: { legend: { labels: { color: "#e6e9ef" } }, endLabels: true },
+      scales: { x: { ticks: { color: "#8b94a3" } }, y: { ticks: { color: "#8b94a3" }, title: { display: true, text: "EUR/MWh", color: "#8b94a3" } } } },
+    plugins: [endLabelPlugin] });
+  var pv = da.filter(function (v) { return v != null; }).sort(function (a, b) { return b - a; });
+  var note = "Pas de données pour le " + day + ".";
+  if (pv.length >= 2) {
+    var tb1 = pv[0] - pv[pv.length - 1], tb2 = (pv[0] + pv[1]) - (pv[pv.length - 2] + pv[pv.length - 1]);
+    note = "Jour " + day + " : TB1 DA = " + tb1.toFixed(1) + " EUR/MWh, TB2 DA = " + tb2.toFixed(1) + " EUR/MWh ; ID : " + (id.some(function (v) { return v != null; }) ? "ligne bleue" : "n/a") + ".";
+  }
+  $("profNote").textContent = note;
 }
 function renderTable(dDA, dID) {
   var byId = new Map(dID.map(function (d) { return [d.day, d]; }));
   var tb = $("tbl").querySelector("tbody"); tb.innerHTML = "";
   var rows = dDA.slice().reverse();
+  var maxTB2 = -Infinity, maxDay = null;
+  for (var i0 = 0; i0 < dDA.length; i0++) if (dDA[i0].tb2 > maxTB2) { maxTB2 = dDA[i0].tb2; maxDay = dDA[i0].day; }
   for (var i = 0; i < rows.length; i++) {
     var d = rows[i], x = byId.get(d.day);
     var tr = document.createElement("tr");
-    tr.innerHTML = "<td>" + d.day + "</td><td>" + d.tb1.toFixed(1) + "</td><td>" + d.tb2.toFixed(1) + "</td><td>" +
+    tr.innerHTML = "<td>" + d.day + "</td><td>" + d.tb1.toFixed(1) + "</td><td>" + d.tb2.toFixed(1) + (d.day === maxDay ? ' <span style="font-size:10px;color:#8b94a3">max</span>' : "") + "</td><td>" +
       (x ? x.tb1.toFixed(1) : "n/a") + "</td><td>" + (x ? x.tb2.toFixed(1) : "n/a") + "</td><td>" +
       (x ? (x.tb2 / d.tb2).toFixed(2) + "x" : "n/a") + "</td>";
     tb.appendChild(tr);
@@ -255,10 +352,42 @@ function applyRange(arr) {
   var cutDay = cut.toISOString().slice(0, 10);
   return arr.filter(function (d) { return d.day >= cutDay; });
 }
+function renderCompare(dDA, dID) {
+  var svg = $("cCompare");
+  if (!svg) return;
+  var W = 980, left = 52, right = 190, H = 92;
+  svg.setAttribute("viewBox", "0 0 " + W + " " + H);
+  var byId = new Map(dID.map(function (d) { return [d.day, d]; }));
+  var pairs = [];
+  dDA.forEach(function (d) { var x = byId.get(d.day); if (x) pairs.push({ tb1da: d.tb1, tb1id: x.tb1, tb2da: d.tb2, tb2id: x.tb2 }); });
+  if (!pairs.length) {
+    svg.innerHTML = el("text", { x: W / 2, y: H / 2, "text-anchor": "middle", "font-size": 13, fill: "#fbbf24" }, "Pas de jours communs DA/ID sur la période.");
+    $("cmpNote").textContent = "";
+    return;
+  }
+  var plotW = W - left - right, out = "";
+  [["TB2", "tb2da", "tb2id"], ["TB1", "tb1da", "tb1id"]].forEach(function (r, ri) {
+    var y0 = 12 + ri * 38, daGt = 0, idGt = 0, eq = 0;
+    pairs.forEach(function (p) {
+      if (p[r[1]] > p[r[2]] + 1e-9) daGt++; else if (p[r[2]] > p[r[1]] + 1e-9) idGt++; else eq++;
+    });
+    var x = left;
+    function seg(cnt, color) {
+      var w = cnt / pairs.length * plotW;
+      if (w > 0) { out += el("rect", { x: x.toFixed(1), y: y0, width: Math.max(w - 0.5, 0.5).toFixed(1), height: 18, fill: color }); x += w; }
+    }
+    seg(daGt, "#e6e9ef"); seg(idGt, "#3b82f6"); seg(eq, "#4b5563");
+    out += el("text", { x: left - 8, y: y0 + 13, "text-anchor": "end", "font-size": 11, fill: "#8b94a3" }, r[0]);
+    out += el("text", { x: left + plotW + 8, y: y0 + 13, "font-size": 10.5, fill: "#e6e9ef" }, "DA>ID " + daGt + " j · ID>DA " + idGt + " j" + (eq ? " · = " + eq + " j" : ""));
+  });
+  svg.innerHTML = out;
+  $("cmpNote").textContent = pairs.length + " jours avec intraday sur la période. Blanc = TB plus élevé en day-ahead, bleu = plus élevé en intraday, gris = égalité.";
+}
 function render() {
   var step = +$("gran").value;
   var dDA = applyRange(dailyTB(state.da, step)), dID = applyRange(dailyTB(state.id, step));
   renderKpis(dDA, dID);
+  renderCompare(dDA, dID);
   renderDaily(dDA, dID);
   renderProfile(dDA);
   renderTable(dDA, dID);
@@ -273,10 +402,12 @@ function load() {
   }).then(function (j) {
     state.da = (j.da || []).map(function (pt) { return { t: pt[0], p: pt[1] }; });
     state.id = (j.id || []).map(function (pt) { return { t: pt[0], p: pt[1] }; });
+    diagPush("data/tb_fr.json : OK, " + state.da.length + " pts DA" + (state.id.length ? ", " + state.id.length + " pts ID" : ", ID vide") + (j.generated_at ? ", généré le " + new Date(j.generated_at).toLocaleString("fr-FR") : ""));
     $("bJSON").textContent = "data/tb_fr.json : présent (généré le " + new Date(j.generated_at).toLocaleString("fr-FR") + ")";
     $("bJSON").className = "badge ok";
   }).catch(function () {
     state.da = []; state.id = [];
+    diagPush("data/tb_fr.json : KO — ouvrir la page publiée (https), pas une copie file://");
     $("bJSON").textContent = "data/tb_fr.json : absent (sera généré par le workflow GitHub Actions)";
     $("bJSON").className = "badge warn";
   }).finally(function () {
@@ -291,14 +422,31 @@ function load() {
       state.da.forEach(function (pt) { m0[pt.t] = pt.p; });
       points.forEach(function (pt) { if (!(pt.t in m0)) added++; m0[pt.t] = pt.p; });
       state.da = Object.keys(m0).map(function (k) { return { t: +k, p: m0[k] }; }).sort(function (a, b) { return a.t - b.t; });
+      diagPush("energy-charts.info live " + r.start + " → " + r.end + " : OK, +" + added + " pts");
       $("bDA").textContent = "DA : " + state.da.length + " pts (JSON + energy-charts live, +" + added + " pts)";
       $("bDA").className = "badge ok";
       render();
     }).catch(function (e) {
+      diagPush("energy-charts.info live : KO (" + (e.name === "AbortError" ? "timeout 10 s" : e.message) + ") — le JSON local suffit");
       $("bDA").textContent = "DA : " + state.da.length + " pts (tb_fr.json ; live KO : " + (e.name === "AbortError" ? "timeout 10 s" : e.message) + ")";
     });
   });
 }
+$("csvBtn").onclick = function () {
+  var step = +$("gran").value;
+  var dDA = applyRange(dailyTB(state.da, step)), dID = applyRange(dailyTB(state.id, step));
+  var byId = new Map(dID.map(function (d) { return [d.day, d]; }));
+  var csv = "date,tb1_da_eur_mwh,tb2_da_eur_mwh,tb1_id_eur_mwh,tb2_id_eur_mwh,ratio_tb2_id_da\n";
+  dDA.slice().reverse().forEach(function (d) {
+    var x = byId.get(d.day);
+    csv += [d.day, d.tb1.toFixed(2), d.tb2.toFixed(2), x ? x.tb1.toFixed(2) : "", x ? x.tb2.toFixed(2) : "", x ? (x.tb2 / d.tb2).toFixed(3) : ""].join(",") + "\n";
+  });
+  var a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  a.download = "tb_fr_" + new Date().toISOString().slice(0, 10) + ".csv";
+  a.click();
+  setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+};
 $("refresh").onclick = load;
 $("range").onchange = render;
 $("gran").onchange = render;
