@@ -84,7 +84,7 @@
   <h2>Historique journalier</h2>
   <div class="scroll">
   <table id="tbl">
-    <caption>€/MWh/jour, tri décroissant. « max » = plus forte valeur TB2 DA de la période. « n/a » = pas de source intraday gratuite (intraday continu EPEX payant).</caption>
+    <caption>€/MWh/jour, tri décroissant. « max » = plus forte valeur TB2 DA de la période. « n/a » = intraday non scrapé (source : Market Results EPEX SPOT, usage interne).</caption>
     <thead><tr><th>Date</th><th>TB1 DA</th><th>TB2 DA</th><th>TB1 ID</th><th>TB2 ID</th><th>TB2 ID/DA</th></tr></thead>
     <tbody></tbody>
   </table>
@@ -97,7 +97,7 @@
 
   <footer>
     Sources : historique day-ahead via <code>data/tb_fr.json</code> (même origine, lu en premier) produit par le workflow GitHub Actions du
-    <a href="https://github.com/MB0102/Tableau-de-bord-TBx">repo</a> ; intraday : pas de source gratuite (RTE Wholesale Market v3 = day-ahead J/J+1 uniquement, guide v3.0 ; EPEX M7 = payant) ;
+    <a href="https://github.com/MB0102/Tableau-de-bord-TBx">repo</a> ; intraday : scraping des Market Results EPEX SPOT (continu M7 + IDA, usage interne ; API RTE v3 = day-ahead J/J+1, intraday trade-level EPEX = payant) ;
     appoint live day-ahead via <a href="https://api.energy-charts.info/llms-full.txt">api.energy-charts.info/price?bzn=FR</a>
     (pas 15 min, CORS ouvert, licence CC BY 4.0, attribution energy-charts.info / Bundesnetzagentur | SMARD.de, limite ~2 req/min donc cache local 1 h).
     Méthodologie TB : <a href="https://modoenergy.com/benchmarks/methodology/spread/tbs">Modo Energy</a>.
@@ -234,7 +234,7 @@ function renderKpis(dDA, dID) {
   $("ledeStats").textContent = last
     ? "Dernier jour (" + last.day + ") : TB2 DA = " + fr1(last.tb2) + " €/MWh, TB1 DA = " + fr1(last.tb1) + " €/MWh" +
       " ; annualisé ×365 : TB2 DA = " + fr0(last.tb2 * 365) + " €/MW/an" +
-      " ; intraday : " + (lastId ? "TB2 ID = " + fr1(lastId.tb2) + ", TB1 ID = " + fr1(lastId.tb1) + ", ratio ID/DA = " + fr2(lastId.tb2 / last.tb2) + "×" : "n/a (pas de source gratuite)")
+      " ; intraday : " + (lastId ? "TB2 ID = " + fr1(lastId.tb2) + ", TB1 ID = " + fr1(lastId.tb1) + ", ratio ID/DA = " + fr2(lastId.tb2 / last.tb2) + "×" : "n/a (scraping EPEX KO)")
     : "Aucune donnée.";
   const items = [
     ["TB2 day-ahead", dDA.map(d => d.tb2), INK],
@@ -429,7 +429,7 @@ function render() {
 function majBadges(da, id, jsonAt) {
   $("bDA").textContent = "DA : " + da.length + " pts 15 min";
   $("bDA").className = "badge " + (da.length ? "ok" : "warn");
-  $("bID").textContent = id.length ? "ID : " + id.length + " pts (tb_fr.json)" : "ID : n/a (pas de source intraday gratuite)";
+  $("bID").textContent = id.length ? "ID : " + id.length + " pts (tb_fr.json)" : "ID : n/a (scraping EPEX KO ou vide)";
   $("bID").className = "badge " + (id.length ? "ok" : "warn");
   let lastT = 0;
   for (const pt of da) if (pt.t > lastT) lastT = pt.t;
@@ -450,7 +450,7 @@ async function load() {
     state.da = (j.da || []).map(pt => ({ t: pt[0], p: pt[1] }));
     state.id = (j.id || []).map(pt => ({ t: pt[0], p: pt[1] }));
     diag.push("data/tb_fr.json : OK, " + state.da.length + " pts DA" +
-      (state.id.length ? ", " + state.id.length + " pts ID" : ", ID vide (pas de source gratuite)") +
+      (state.id.length ? ", " + state.id.length + " pts ID" : ", ID vide (scraping EPEX KO)") +
       (jsonAt ? ", généré le " + new Date(jsonAt).toLocaleString("fr-FR") : ""));
   } catch (e) {
     state.da = []; state.id = [];

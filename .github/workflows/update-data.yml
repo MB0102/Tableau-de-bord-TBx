@@ -4,6 +4,11 @@ on:
     branches: [main]
     paths-ignore: ['data/**']   # evite la boucle avec le commit auto de data/tb_fr.json
   workflow_dispatch:
+    inputs:
+      backfill_days:
+        description: "Jours d'historique intraday EPEX a re-scraper (backfill)"
+        required: false
+        default: "3"
   schedule:
     - cron: "0 12 * * *"    # 12:00 UTC : recupere le DA publie vers 13h Paris
     - cron: "20 * * * *"    # toutes les heures : refresh intraday
@@ -17,11 +22,14 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: python scripts/fetch_tb.py
+      - run: |
+          python -m pip install --quiet cloudscraper beautifulsoup4
+          python scripts/fetch_tb.py
         env:
           RTE_CLIENT_ID: ${{ secrets.RTE_CLIENT_ID }}
           RTE_CLIENT_SECRET: ${{ secrets.RTE_CLIENT_SECRET }}
           RTE_ID_RESOURCE: ${{ secrets.RTE_ID_RESOURCE }}
+          ID_SCRAPE_DAYS: ${{ github.event.inputs.backfill_days || '3' }}
       - uses: stefanzweifel/git-auto-commit-action@v5
         with:
           file_pattern: data/*.json
