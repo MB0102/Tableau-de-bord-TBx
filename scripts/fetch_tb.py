@@ -82,46 +82,55 @@ EPEX_MR = "https://www.epexspot.com/en/market-results"
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
       "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
       "Accept-Language": "en-US,en;q=0.9",
-      "Accept-Encoding": "identity",
-      "Referer": EPEX_MR,
-      "Connection": "close"}
-ID_SCRAPE_DAYS = int(os.getenv("ID_SCRAPE_DAYS", "3"))
+      "Referer": EPEX_MR}
+ID_SCRAPE_DAYS = intID_SCRAPE_DAYS = int(os.getenv("ID_SCRAPE_DAYS", "3"))
 
 
-def http_get(url, retries=4):
-    """GET HTML avec UA navigateur, retry 429/5xx, fallback cloudscraper si Cloudflare."""
-    import gzip
+def http_get(url, retries=5):
+    """GET HTML en navigation simple (requests si dispo, sinon urllib), retry 429/5xx,
+    cloudscraper en secours sur 403/503."""
+    try:
+        import requests
+    except ImportError:
+        requests = None
     try:
         import cloudscraper
     except ImportError:
         cloudscraper = None
     last = None
     for attempt in range(retries):
+        code, text, hdrs = 0, "", {}
         try:
-            req = urllib.request.Request(url, headers=UA)
-            with urllib.request.urlopen(req, timeout=60) as r:
-                raw = r.read()
-                if (r.headers.get("Content-Encoding") or "").lower() == "gzip":
-                    raw = gzip.decompress(raw)
-                return r.status, raw.decode("utf-8", "replace"), dict(r.headers)
+            if requests is not None:
+                r = requests.get(url, headers=UA, timeout=60)
+                code, text, hdrs = r.status_code, r.text, dict(r.headers)
+            else:
+                req = urllib.request.Request(url, headers=UA)
+                with urllib.request.urlopen(req, timeout=60) as r:
+                    code, text, hdrs = r.status, r.read().decode("utf-8", "replace"), dict(r.headers)
         except urllib.error.HTTPError as e:
-            last = e
-            hdrs = dict(e.headers or {})
-            if e.code == 429 or e.code >= 500:
-                wait = min(60, int(hdrs.get("Retry-After") or 15))
-                print("HTTP %s sur %s, retry dans %ss" % (e.code, url[:90], wait), file=sys.stderr)
-                time.sleep(wait)
-                continue
-            if e.code in (403, 503) and cloudscraper is not None:
-                try:
-                    sc = cloudscraper.create_scraper()
-                    r = sc.get(url, timeout=60)
-                    return r.status_code, r.text, dict(r.headers)
-                except Exception as e2:
-                    last = e2
-            err = RuntimeError("HTTP %s sur %s" % (e.code, url[:110]))
-            err.code = e.code
-            raise err
+            code, hdrs, last = e.code, dict(e.headers or {}), e
+        except Exception as e:
+            code, last = 0, e
+        if code == 200:
+            return code, text, hdrs
+        if code == 429 or code >= 500:
+            wait = min(60, int(hdrs.get("Retry-After") or 15))
+            print("HTTP %s sur %s, retry dans %ss" % (code, url[:90], wait), file=sys.stderr)
+            time.sleep(wait)
+            continue
+        if code in (403, 503) and cloudscraper is not None:
+            try:
+                sc = cloudscraper.create_scraper()
+                r = sc.get(url, headers=UA, timeout=60)
+                if r.status_code == 200:
+                    return 200, r.text, dict(r.headers)
+                code, last = r.status_code, RuntimeError("cloudscraper HTTP %s" % r.status_code)
+            except Exception as e2:
+                last = e2
+        err = RuntimeError("HTTP %s sur %s" % (code, url[:110]))
+        err.code = code
+        raise err
     raise RuntimeError("echec apres %s tentatives: %s (%s)" % (retries, url[:110], last))
 
 
@@ -137,9 +146,12 @@ def epex_urls(day):
 
 
 def parse_epex_page(html, day, product=15):
-    """Extrait [(ts, prix)] d'une page market-results EPEX. Retourne (None, motif) si page inutilisable."""
+    """Extrait [(ts, prix)] d'une page market-results EPEX. Retourne (None, motif) si inutilisable."""
     from bs4 import BeautifulSoup
-    soup = BeautifulSoup(html, "html.parser")
+    try:
+        soup = BeautifulSoup(html, "lxml")
+    except Exception:
+        soup = BeautifulSoup(html, "html.parser")
     h2 = soup.find("h2")
     if h2 is not None:
         m = re.search(r"(\d{1,2}\s+[A-Za-z]+\s+\d{4})\s*$", " ".join(h2.get_text(" ", strip=True).split()))
@@ -161,18 +173,23 @@ def parse_epex_page(html, day, product=15):
     if not rows:
         return None, "no_rows"
     ncols = len(rows[0].find_all("td"))
-    headers = None
+    price_idx = None
     thead = table.find("thead")
     if thead:
+        fallback = None
         for tr in thead.find_all("tr"):
             ths = tr.find_all("th")
-            if len(ths) == ncols:
-                headers = [" ".join(th.get_text(" ", strip=True).split()) for th in ths]
-    if headers is None:
-        headers = ["col_%d" % i for i in range(ncols)]
-    try:
-        i_p = next(i for i, h in enumerate(headers) if "price" in h.lower())
-    except StopIteration:
+            texts = [" ".join(th.get_text(" ", strip=True).split()) for th in ths]
+            pi = next((i for i, t in enumerate(texts) if "price" in t.lower()), None)
+            if pi is not None:
+                if len(ths) == ncols:
+                    price_idx = pi
+                    break
+                if fallback is None:
+                    fallback = pi
+        if price_idx is None:
+            price_idx = fallback
+    if price_idx is None:
         return None, "no_price_col"
     has_levels = any({"lvl-1", "lvl-2"} & set(r.get("class", [])) for r in rows)
     out = []
@@ -183,6 +200,8 @@ def parse_epex_page(html, day, product=15):
             if res != product:
                 continue
         cells = tr.find_all("td")
+        if price_idx >= len(cells):
+            continue
         label = times[i] if i < len(times) else ""
         m = re.search(r"(\d{1,2}):(\d{2})", label)
         if m:
@@ -192,7 +211,7 @@ def parse_epex_page(html, day, product=15):
             if not m2:
                 continue
             h, mi = int(m2.group(1)) % 24, 0
-        raw = " ".join(cells[i_p].get_text(" ", strip=True).split())
+        raw = " ".join(cells[price_idx].get_text(" ", strip=True).split())
         s = raw.replace(",", "").replace("\xa0", "").replace(" ", "")
         try:
             price = float(s)
@@ -218,8 +237,14 @@ def fetch_id_epex(old_id):
         n = 0
         err = None
         for url, kind in epex_urls(day):
-            try:
-                code, html, hdrs = http_get(url)
+            got = None
+            for attempt in range(3):
+                try:
+                    code, html, hdrs = http_get(url)
+                except Exception as e:
+                    err = "HTTP %s (%s)" % (getattr(e, "code", "?"), kind)
+                    time.sleep(5)
+                    continue
                 if "cf-mitigated" in hdrs or "Just a moment" in html[:3000]:
                     err = "cloudflare"
                     st["cloudflare"] = True
@@ -228,11 +253,13 @@ def fetch_id_epex(old_id):
                     err = "shell/throttle"
                     st["shell"] = st.get("shell", 0) + 1
                     if "sample_html" not in st:
-                        st["sample_html"] = html[:500]
+                        st["sample_html"] = html[:300]
+                    time.sleep(5)
                     continue
                 pts_day, why = parse_epex_page(html, day, 15)
                 if pts_day is None:
                     err = why
+                    time.sleep(2)
                     continue
                 got = 0
                 for ts, price in pts_day:
@@ -240,20 +267,22 @@ def fetch_id_epex(old_id):
                         pts[ts] = price
                         added += 1
                         got += 1
+                err = None
+                break
+            if got is not None:
                 if kind.startswith("cont"):
                     n = got
                 elif n == 0:
                     n = got
                 if n > 0 and kind.startswith("cont"):
                     break
-            except Exception as e:
-                err = "HTTP %s (%s)" % (getattr(e, "code", "?"), kind)
             time.sleep(3)
         per_day[day] = err if err else n
     out = [[t, pts[t]] for t in sorted(pts)]
     st.update(ok=True, points=len(out), added=added, per_day=per_day)
     write_status(st)
     return out
+
 
 def read_old():
     if os.path.exists(OUT):

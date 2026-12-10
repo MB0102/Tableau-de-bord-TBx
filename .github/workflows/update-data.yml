@@ -23,7 +23,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: |
-          python -m pip install --quiet cloudscraper beautifulsoup4
+          python -m pip install --quiet requests cloudscraper beautifulsoup4 lxml
           python scripts/fetch_tb.py
         env:
           RTE_CLIENT_ID: ${{ secrets.RTE_CLIENT_ID }}
