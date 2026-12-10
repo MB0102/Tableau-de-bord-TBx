@@ -112,7 +112,7 @@ def http_get(url, retries=5):
             code, hdrs, last = e.code, dict(e.headers or {}), e
         except Exception as e:
             code, last = 0, e
-        if code == 200:
+        if code in (200, 202):
             return code, text, hdrs
         if code == 429 or code >= 500:
             wait = min(60, int(hdrs.get("Retry-After") or 15))
@@ -224,26 +224,37 @@ def parse_epex_page(html, day, product=15):
 
 def fetch_id_epex(old_id):
     """Scrape les Market Results EPEX (Continuous FR product=15, fallback IDA1/2/3) sur
-    ID_SCRAPE_DAYS jours glissants, fusionne avec l'historique, retourne la liste fusionnee."""
+    ID_SCRAPE_DAYS jours glissants, fusionne avec l'historique, retourne la liste fusionnee.
+    Les jours deja complets (>= 90 points) ne sont pas re-fetched (limite anti rate-limit EPEX/WAF)."""
     st = {"source": "epexspot.com market-results FR product=15 (Continuous M7, fallback IDA1/2/3)", "days": ID_SCRAPE_DAYS}
     pts = {}
     for t, p in (old_id or []):
         pts[int(t)] = float(p)
+    day_counts = {}
+    for t in pts:
+        d = datetime.fromtimestamp(t, PARIS).date().isoformat()
+        day_counts[d] = day_counts.get(d, 0) + 1
     end = datetime.now(PARIS).date()
     per_day = {}
+    skipped = []
     added = 0
     for k in range(ID_SCRAPE_DAYS):
         day = (end - timedelta(days=k)).isoformat()
+        have = day_counts.get(day, 0)
+        if have >= 90:
+            per_day[day] = "deja complet (%d pts)" % have
+            skipped.append(day)
+            continue
         n = 0
         err = None
         for url, kind in epex_urls(day):
             got = None
-            for attempt in range(3):
+            for attempt in range(4):
                 try:
                     code, html, hdrs = http_get(url)
                 except Exception as e:
                     err = "HTTP %s (%s)" % (getattr(e, "code", "?"), kind)
-                    time.sleep(5)
+                    time.sleep(8)
                     continue
                 if "cf-mitigated" in hdrs or "Just a moment" in html[:3000]:
                     err = "cloudflare"
@@ -254,12 +265,12 @@ def fetch_id_epex(old_id):
                     st["shell"] = st.get("shell", 0) + 1
                     if "sample_html" not in st:
                         st["sample_html"] = html[:300]
-                    time.sleep(5)
+                    time.sleep(10)
                     continue
                 pts_day, why = parse_epex_page(html, day, 15)
                 if pts_day is None:
                     err = why
-                    time.sleep(2)
+                    time.sleep(3)
                     continue
                 got = 0
                 for ts, price in pts_day:
@@ -276,10 +287,10 @@ def fetch_id_epex(old_id):
                     n = got
                 if n > 0 and kind.startswith("cont"):
                     break
-            time.sleep(3)
+            time.sleep(5)
         per_day[day] = err if err else n
     out = [[t, pts[t]] for t in sorted(pts)]
-    st.update(ok=True, points=len(out), added=added, per_day=per_day)
+    st.update(ok=True, points=len(out), added=added, per_day=per_day, skipped=skipped)
     write_status(st)
     return out
 
