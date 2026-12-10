@@ -1,0 +1,1 @@
+{"resource": "", "days": 400, "secrets_present": true, "cid_len": 36, "secret_len": 37, "ok": false, "step": "token", "http": 401, "error": "HTTP Error 401: Unauthorized", "at": "2026-12-10T08:44:09.212372+01:00"}
