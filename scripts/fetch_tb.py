@@ -74,14 +74,23 @@ def fetch_da():
 
 
 EPEX_MR = "https://www.epexspot.com/en/market-results"
-UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+# Recette verifiee en 2026-12 (scraper Aghicha/Epex_scraper) : Continuous n'accepte PAS sub_modality
+# (la page repond "no data"), il faut product=15 ; les valeurs sont dans .js-table-values table,
+# les heures dans .js-table-times ul li, et les lignes 15 min ont la classe lvl-2. Ne PAS envoyer
+# X-Requested-With ni Sec-Fetch, ne PAS ouvrir de session cookie, et envoyer Referer + UA Chrome :
+# sinon EPEX renvoie une coquille JS de 475 Ko sans tableau. Verifier aussi le h2 (date rendue).
+UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
       "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-      "Accept-Language": "fr-FR,fr;q=0.9,en;q=0.8"}
+      "Accept-Language": "en-US,en;q=0.9",
+      "Accept-Encoding": "identity",
+      "Referer": EPEX_MR,
+      "Connection": "close"}
 ID_SCRAPE_DAYS = int(os.getenv("ID_SCRAPE_DAYS", "3"))
 
 
 def http_get(url, retries=4):
     """GET HTML avec UA navigateur, retry 429/5xx, fallback cloudscraper si Cloudflare."""
+    import gzip
     try:
         import cloudscraper
     except ImportError:
@@ -91,7 +100,10 @@ def http_get(url, retries=4):
         try:
             req = urllib.request.Request(url, headers=UA)
             with urllib.request.urlopen(req, timeout=60) as r:
-                return r.status, r.read().decode("utf-8", "replace"), dict(r.headers)
+                raw = r.read()
+                if (r.headers.get("Content-Encoding") or "").lower() == "gzip":
+                    raw = gzip.decompress(raw)
+                return r.status, raw.decode("utf-8", "replace"), dict(r.headers)
         except urllib.error.HTTPError as e:
             last = e
             hdrs = dict(e.headers or {})
@@ -113,42 +125,88 @@ def http_get(url, retries=4):
     raise RuntimeError("echec apres %s tentatives: %s (%s)" % (retries, url[:110], last))
 
 
-def parse_epex_table(html):
-    """Extrait [(heure_txt, prix_txt)] des tableaux market-results avec une colonne price."""
+def epex_urls(day):
+    """URLs market-results pour un jour de livraison FR, 15 min (Continuous M7 d'abord, IDA en secours)."""
+    base = EPEX_MR + "?data_mode=table&market_area=FR&delivery_date=" + day
+    return [
+        (base + "&modality=Continuous&product=15", "cont15"),
+        (base + "&modality=Auction&sub_modality=Intraday&auction=IDA1&product=15", "ida1"),
+        (base + "&modality=Auction&sub_modality=Intraday&auction=IDA2&product=15", "ida2"),
+        (base + "&modality=Auction&sub_modality=Intraday&auction=IDA3&product=15", "ida3"),
+    ]
+
+
+def parse_epex_page(html, day, product=15):
+    """Extrait [(ts, prix)] d'une page market-results EPEX. Retourne (None, motif) si page inutilisable."""
     from bs4 import BeautifulSoup
     soup = BeautifulSoup(html, "html.parser")
-    rows = []
-    tables = soup.find_all("table")
-    for table in tables:
-        headers = [th.get_text(" ", strip=True).lower() for th in table.find_all("th")]
-        if not any("price" in h for h in headers):
-            continue
-        try:
-            i_t = next(i for i, h in enumerate(headers) if ("start" in h or "time" in h or "delivery" in h or "hour" in h))
-            i_p = next(i for i, h in enumerate(headers) if "price" in h)
-        except StopIteration:
-            continue
-        for tr in table.find_all("tr"):
-            tds = tr.find_all("td")
-            if len(tds) <= max(i_t, i_p):
+    h2 = soup.find("h2")
+    if h2 is not None:
+        m = re.search(r"(\d{1,2}\s+[A-Za-z]+\s+\d{4})\s*$", " ".join(h2.get_text(" ", strip=True).split()))
+        if m:
+            try:
+                page_day = datetime.strptime(m.group(1), "%d %B %Y").date().isoformat()
+                if page_day != day:
+                    return None, "page_date %s != %s" % (page_day, day)
+            except ValueError:
+                pass
+    times = [" ".join(li.get_text(" ", strip=True).split()) for li in soup.select(".js-table-times ul li")]
+    table = soup.select_one(".js-table-values table") or soup.select_one("table.table-01")
+    if table is None:
+        return None, "no_table"
+    tbody = table.find("tbody")
+    if tbody is None:
+        return None, "no_tbody"
+    rows = [tr for tr in tbody.find_all("tr", recursive=False) if tr.find_all("td")]
+    if not rows:
+        return None, "no_rows"
+    ncols = len(rows[0].find_all("td"))
+    headers = None
+    thead = table.find("thead")
+    if thead:
+        for tr in thead.find_all("tr"):
+            ths = tr.find_all("th")
+            if len(ths) == ncols:
+                headers = [" ".join(th.get_text(" ", strip=True).split()) for th in ths]
+    if headers is None:
+        headers = ["col_%d" % i for i in range(ncols)]
+    try:
+        i_p = next(i for i, h in enumerate(headers) if "price" in h.lower())
+    except StopIteration:
+        return None, "no_price_col"
+    has_levels = any({"lvl-1", "lvl-2"} & set(r.get("class", [])) for r in rows)
+    out = []
+    for i, tr in enumerate(rows):
+        if has_levels:
+            cls = set(tr.get("class", []))
+            res = 15 if "lvl-2" in cls else (30 if "lvl-1" in cls else 60)
+            if res != product:
                 continue
-            rows.append((tds[i_t].get_text(" ", strip=True), tds[i_p].get_text(" ", strip=True)))
-    return rows, len(tables)
-
-
-def row_ts(day, txt_t):
-    m = re.search(r"(\d{1,2}):(\d{2})", txt_t)
-    if not m:
-        return None
-    d = datetime.strptime(day, "%Y-%m-%d").replace(tzinfo=PARIS)
-    d = d.replace(hour=int(m.group(1)), minute=int(m.group(2)))
-    return int(d.timestamp())
+        cells = tr.find_all("td")
+        label = times[i] if i < len(times) else ""
+        m = re.search(r"(\d{1,2}):(\d{2})", label)
+        if m:
+            h, mi = int(m.group(1)), int(m.group(2))
+        else:
+            m2 = re.match(r"\s*(\d{1,2})\b", label)
+            if not m2:
+                continue
+            h, mi = int(m2.group(1)) % 24, 0
+        raw = " ".join(cells[i_p].get_text(" ", strip=True).split())
+        s = raw.replace(",", "").replace("\xa0", "").replace(" ", "")
+        try:
+            price = float(s)
+        except ValueError:
+            continue
+        d = datetime.strptime(day, "%Y-%m-%d").replace(tzinfo=PARIS).replace(hour=h, minute=mi)
+        out.append((int(d.timestamp()), price))
+    return out, "ok(%d)" % len(out)
 
 
 def fetch_id_epex(old_id):
-    """Scrape les Market Results EPEX (Continuous Intraday FR, fallback IDA1/2/3) sur
+    """Scrape les Market Results EPEX (Continuous FR product=15, fallback IDA1/2/3) sur
     ID_SCRAPE_DAYS jours glissants, fusionne avec l'historique, retourne la liste fusionnee."""
-    st = {"source": "epexspot.com market-results Continuous Intraday FR (fallback IDA)", "days": ID_SCRAPE_DAYS}
+    st = {"source": "epexspot.com market-results FR product=15 (Continuous M7, fallback IDA1/2/3)", "days": ID_SCRAPE_DAYS}
     pts = {}
     for t, p in (old_id or []):
         pts[int(t)] = float(p)
@@ -157,44 +215,40 @@ def fetch_id_epex(old_id):
     added = 0
     for k in range(ID_SCRAPE_DAYS):
         day = (end - timedelta(days=k)).isoformat()
-        base = EPEX_MR + "?data_mode=table&market_area=FR&delivery_date=" + day
-        urls = [(base + "&modality=Continuous&sub_modality=Intraday", "cont")]
-        urls += [(base + "&modality=Auction&sub_modality=Intraday&auction=" + a, "ida") for a in ("IDA1", "IDA2", "IDA3")]
         n = 0
         err = None
-        for url, kind in urls:
+        for url, kind in epex_urls(day):
             try:
                 code, html, hdrs = http_get(url)
                 if "cf-mitigated" in hdrs or "Just a moment" in html[:3000]:
                     err = "cloudflare"
                     st["cloudflare"] = True
                     break
-                rows, ntables = parse_epex_table(html)
+                if "js-table-values" not in html and "js-table-times" not in html and "no-data" not in html:
+                    err = "shell/throttle"
+                    st["shell"] = st.get("shell", 0) + 1
+                    if "sample_html" not in st:
+                        st["sample_html"] = html[:500]
+                    continue
+                pts_day, why = parse_epex_page(html, day, 15)
+                if pts_day is None:
+                    err = why
+                    continue
                 got = 0
-                for txt_t, txt_p in rows:
-                    ts = row_ts(day, txt_t)
-                    if ts is None:
-                        continue
-                    try:
-                        price = float(txt_p.replace(",", ".").replace("EUR", "").strip())
-                    except ValueError:
-                        continue
+                for ts, price in pts_day:
                     if ts not in pts:
                         pts[ts] = price
                         added += 1
                         got += 1
-                if kind == "cont":
+                if kind.startswith("cont"):
                     n = got
-                    if got == 0 and "sample_html" not in st:
-                        st["sample_html"] = html[:800]
-                        st["tables"] = ntables
                 elif n == 0:
                     n = got
-                if n > 0 and kind == "cont":
+                if n > 0 and kind.startswith("cont"):
                     break
             except Exception as e:
                 err = "HTTP %s (%s)" % (getattr(e, "code", "?"), kind)
-            time.sleep(2)
+            time.sleep(3)
         per_day[day] = err if err else n
     out = [[t, pts[t]] for t in sorted(pts)]
     st.update(ok=True, points=len(out), added=added, per_day=per_day)
