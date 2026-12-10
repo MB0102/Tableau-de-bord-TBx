@@ -288,7 +288,7 @@ def fetch_id_epex(old_id):
                 if n > 0 and kind.startswith("cont"):
                     break
             time.sleep(5)
-        per_day[day] = err if err else n
+        per_day[day] = n if n > 0 else (err if err else 0)
     out = [[t, pts[t]] for t in sorted(pts)]
     st.update(ok=True, points=len(out), added=added, per_day=per_day, skipped=skipped)
     write_status(st)
