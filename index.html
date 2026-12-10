@@ -123,6 +123,11 @@ function rangeDays() {
   var n = +$("range").value, now = new Date();
   return { start: fmtD.format(new Date(now - (n - 1) * 864e5)), end: fmtD.format(new Date(now + 864e5)) };
 }
+function fetchWithTimeout(url, ms) {
+  var ctl = new AbortController();
+  var t = setTimeout(function () { ctl.abort(); }, ms);
+  return fetch(url, { signal: ctl.signal }).finally(function () { clearTimeout(t); });
+}
 function fetchDA(start, end) {
   var url = "https://api.energy-charts.info/price?bzn=" + CONFIG.zone + "&start=" + start + "&end=" + end;
   var ck = "tbda_" + CONFIG.zone + "_" + start + "_" + end;
@@ -130,10 +135,10 @@ function fetchDA(start, end) {
   if (c) { var j0 = JSON.parse(c); if (Date.now() - j0.at < 36e5) return Promise.resolve(j0.points); }
   var tries = 0;
   function go() {
-    return fetch(url).then(function (res) {
-      if (res.status === 429 && tries < 3) {
+    return fetchWithTimeout(url, 10000).then(function (res) {
+      if (res.status === 429 && tries < 2) {
         tries++;
-        var ra = parseInt(res.headers.get("Retry-After")) || 15;
+        var ra = Math.min(parseInt(res.headers.get("Retry-After")) || 15, 20);
         return new Promise(function (r) { setTimeout(r, ra * 1000); }).then(go);
       }
       if (!res.ok) throw new Error("HTTP " + res.status);
@@ -251,34 +256,38 @@ function render() {
   renderTable(dDA, dID);
 }
 
-/* ============ CHARGEMENT ============ */
+/* ============ CHARGEMENT : JSON même origine d'abord, rendu immédiat, live en arrière-plan ============ */
 function load() {
   var r = rangeDays();
-  var da = [];
-  fetchDA(r.start, r.end).then(function (points) {
-    da = points;
-    $("bDA").textContent = "DA : energy-charts.info (live, " + da.length + " pts 15 min)";
-    $("bDA").className = "badge ok";
-  }).catch(function (e) {
-    $("bDA").textContent = "DA : erreur energy-charts (" + e.message + ")";
-    $("bDA").className = "badge warn";
+  fetch(CONFIG.dataJson, { cache: "no-store" }).then(function (res) {
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    return res.json();
+  }).then(function (j) {
+    state.da = (j.da || []).map(function (pt) { return { t: pt[0], p: pt[1] }; });
+    state.id = (j.id || []).map(function (pt) { return { t: pt[0], p: pt[1] }; });
+    $("bJSON").textContent = "data/tb_fr.json : présent (généré le " + new Date(j.generated_at).toLocaleString("fr-FR") + ")";
+    $("bJSON").className = "badge ok";
+  }).catch(function () {
+    state.da = []; state.id = [];
+    $("bJSON").textContent = "data/tb_fr.json : absent (sera généré par le workflow GitHub Actions)";
+    $("bJSON").className = "badge warn";
   }).finally(function () {
-    return fetch(CONFIG.dataJson, { cache: "no-store" }).then(function (res) {
-      if (!res.ok) throw new Error("HTTP " + res.status);
-      return res.json();
-    }).then(function (j) {
-      if (j.da && j.da.length) { var m0 = {}; j.da.forEach(function (pt) { m0[pt[0]] = pt[1]; }); da.forEach(function (pt) { m0[pt.t] = pt.p; }); da = Object.keys(m0).map(function (k) { return { t: +k, p: m0[k] }; }).sort(function (a, b) { return a.t - b.t; }); }
-      state.id = (j.id || []).map(function (pt) { return { t: pt[0], p: pt[1] }; });
-      $("bJSON").textContent = "data/tb_fr.json : present (genere le " + new Date(j.generated_at).toLocaleString("fr-FR") + ")";
-      $("bJSON").className = "badge ok";
-    }).catch(function () {
-      $("bJSON").textContent = "data/tb_fr.json : absent (sera genere par le workflow GitHub Actions)";
-      $("bJSON").className = "badge warn";
-    }).finally(function () {
-      $("bID").textContent = state.id.length ? "ID : data/tb_fr.json (" + state.id.length + " pts)" : "ID : non configure (voir workflow GitHub Actions + secrets RTE)";
-      $("bID").className = "badge " + (state.id.length ? "ok" : "warn");
-      state.da = da;
+    $("bID").textContent = state.id.length ? "ID : data/tb_fr.json (" + state.id.length + " pts)" : "ID : non configuré (voir workflow GitHub Actions + secrets RTE)";
+    $("bID").className = "badge " + (state.id.length ? "ok" : "warn");
+    $("bDA").textContent = "DA : " + state.da.length + " pts (tb_fr.json)";
+    $("bDA").className = "badge " + (state.da.length ? "ok" : "warn");
+    render(); /* immédiat : ne dépend jamais du live */
+    fetchDA(r.start, r.end).then(function (points) {
+      if (!points.length) return;
+      var m0 = {}, added = 0;
+      state.da.forEach(function (pt) { m0[pt.t] = pt.p; });
+      points.forEach(function (pt) { if (!(pt.t in m0)) added++; m0[pt.t] = pt.p; });
+      state.da = Object.keys(m0).map(function (k) { return { t: +k, p: m0[k] }; }).sort(function (a, b) { return a.t - b.t; });
+      $("bDA").textContent = "DA : " + state.da.length + " pts (JSON + energy-charts live, +" + added + " pts)";
+      $("bDA").className = "badge ok";
       render();
+    }).catch(function (e) {
+      $("bDA").textContent = "DA : " + state.da.length + " pts (tb_fr.json ; live KO : " + (e.name === "AbortError" ? "timeout 10 s" : e.message) + ")";
     });
   });
 }

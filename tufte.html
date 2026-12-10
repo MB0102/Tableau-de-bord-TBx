@@ -45,6 +45,11 @@
   footer { margin-top:30px; font-size:12.5px; color:var(--mut); border-top:1px solid #e8e8e8; padding-top:10px; }
   footer a { color:var(--accent); text-decoration:none; border-bottom:1px solid #c9dcf0; }
   code { font-size:12px; }
+  @media print {
+    .controls, .diag { display:none; }
+    .scroll { max-height:none; overflow:visible; }
+    main { max-width:none; padding:0; }
+  }
 </style>
 </head>
 <body>
@@ -59,7 +64,7 @@
     période <select id="range"><option value="7">7 j</option><option value="30" selected>30 j</option><option value="90">90 j</option><option value="365">1 an</option></select>
     · granularité <select id="gran"><option value="60" selected>horaire</option><option value="15">15 min</option></select>
     · jour <input type="date" id="dayPick" />
-    · <button id="refresh">actualiser</button>
+    · <button id="refresh">actualiser</button> · <button id="csvBtn">exporter CSV</button>
   </p>
   <p class="note" id="fresh"></p>
   <p class="note warnline" id="warn"></p>
@@ -79,7 +84,7 @@
   <h2>Historique journalier</h2>
   <div class="scroll">
   <table id="tbl">
-    <caption>€/MWh/jour, tri décroissant. « max » = plus forte valeur TB2 DA de la période. « n/a » = intraday non alimenté (secrets RTE à renseigner).</caption>
+    <caption>€/MWh/jour, tri décroissant. « max » = plus forte valeur TB2 DA de la période. « n/a » = intraday non alimenté (<a href="https://github.com/MB0102/Tableau-de-bord-TBx/settings/secrets/actions">secrets RTE à renseigner</a>).</caption>
     <thead><tr><th>Date</th><th>TB1 DA</th><th>TB2 DA</th><th>TB1 ID</th><th>TB2 ID</th><th>TB2 ID/DA</th></tr></thead>
     <tbody></tbody>
   </table>
@@ -122,6 +127,19 @@ const store = {
   get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
 };
+/* fetch avec timeout : un serveur qui ne repond pas ne doit jamais bloquer la page */
+function fetchWithTimeout(url, ms, opts) {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), ms);
+  return fetch(url, Object.assign({}, opts, { signal: ctl.signal })).finally(() => clearTimeout(t));
+}
+const errText = e => (e && e.name === "AbortError") ? "timeout" : (e && e.message) || String(e);
+function diagPush(msg) {
+  const ul = $("diagList");
+  if (ul) ul.innerHTML += "<li>" + msg + "</li>";
+}
+window.addEventListener("error", e => diagPush("erreur JS : " + e.message));
+window.addEventListener("unhandledrejection", e => diagPush("requête échouée : " + errText(e.reason)));
 
 /* ============ SOURCES ============ */
 function rangeDays() {
@@ -135,10 +153,10 @@ async function fetchDA(start, end) {
   if (c) { try { const j = JSON.parse(c); if (Date.now() - j.at < 36e5) return j.points; } catch (e) {} }
   let tries = 0;
   for (;;) {
-    const res = await fetch(url);
-    if (res.status === 429 && tries < 3) {
+    const res = await fetchWithTimeout(url, 10000);
+    if (res.status === 429 && tries < 2) {
       tries++;
-      const ra = parseInt(res.headers.get("Retry-After")) || 15;
+      const ra = Math.min(parseInt(res.headers.get("Retry-After")) || 15, 20);
       await new Promise(r => setTimeout(r, ra * 1000));
       continue;
     }
@@ -246,11 +264,18 @@ function renderDaily(dDA, dID) {
   const svg = $("cDaily");
   const W = 980, left = 52, right = 128, top = 22, panelH = 100, gap = 34, bot = 28;
   const n = dDA.length;
-  if (!n) { svg.innerHTML = ""; return; }
+  if (!n) {
+    svg.setAttribute("viewBox", "0 0 " + W + " 300");
+    svg.innerHTML = el("text", { x: W / 2, y: 150, "text-anchor": "middle", "font-size": 14, fill: "#9a6700" },
+      "Aucune donnée day-ahead sur la période — ouvrez le panneau « Diagnostic des sources » ci-dessous.");
+    return;
+  }
   const H = top + panelH + gap + panelH + bot;
   svg.setAttribute("viewBox", "0 0 " + W + " " + H);
   const plotW = W - left - right;
   const x = i => left + (n === 1 ? plotW / 2 : i * plotW / (n - 1));
+  const selDay = $("dayPick").value || null;
+  const selIdx = selDay ? dDA.findIndex(d => d.day === selDay) : -1;
   const byId = new Map(dID.map(d => [d.day, d]));
   const panels = [
     { key: "TB2", da: dDA.map(d => +d.tb2.toFixed(2)), id: dDA.map(d => { const v = byId.get(d.day); return v ? +v.tb2.toFixed(2) : null; }) },
@@ -274,6 +299,7 @@ function renderDaily(dDA, dID) {
     out += el("line", { x1: left, y1: y(mean).toFixed(1), x2: left + plotW, y2: y(mean).toFixed(1), stroke: "#bbbbbb", "stroke-width": 1, "stroke-dasharray": "2 3" });
     out += el("text", { x: left + 4, y: (y(mean) - 3).toFixed(1), "font-size": 10, fill: "#999999" }, "moy " + fr1(mean));
     out += el("text", { x: left, y: y0 - 8, "font-size": 11, fill: "#666", "letter-spacing": ".1em" }, (p.key + " · €/MWh/jour").toUpperCase());
+    if (selIdx >= 0) out += el("line", { x1: x(selIdx).toFixed(1), y1: y0, x2: x(selIdx).toFixed(1), y2: y0 + panelH, stroke: "#c9c9c9", "stroke-width": 1, "stroke-dasharray": "1 3" });
     if (pi === panels.length - 1) {
       out += el("line", { x1: x(0).toFixed(1), y1: y0 + panelH, x2: x(n - 1).toFixed(1), y2: y0 + panelH, stroke: INK, "stroke-width": 1 });
       const nt = Math.min(6, n);
@@ -285,6 +311,14 @@ function renderDaily(dDA, dID) {
     }
     out += linePath(p.id, x, y, ACCENT);
     out += linePath(p.da, x, y, INK);
+    let mi = 0;
+    for (let i = 1; i < n; i++) if (p.da[i] > p.da[mi]) mi = i;
+    if (n > 1) {
+      const mx = x(mi), my = y(p.da[mi]), atEnd = mi >= n - 2;
+      out += el("circle", { cx: mx.toFixed(1), cy: my.toFixed(1), r: 3.2, fill: "none", stroke: INK, "stroke-width": 1 });
+      out += el("text", { x: (atEnd ? mx - 7 : mx + 7).toFixed(1), y: (my - 7).toFixed(1), "text-anchor": atEnd ? "end" : "start", "font-size": 10, fill: "#666" },
+        "max " + dDA[mi].day.slice(8) + "/" + dDA[mi].day.slice(5, 7) + " : " + fr1(p.da[mi]));
+    }
     const lastDA = p.da[n - 1], lastID = p.id[n - 1];
     out += el("circle", { cx: x(n - 1).toFixed(1), cy: y(lastDA).toFixed(1), r: 2.6, fill: INK });
     out += el("text", { x: (x(n - 1) + 8).toFixed(1), y: (y(lastDA) + 4).toFixed(1), "font-size": 11.5, fill: INK }, p.key + " DA " + fr1(lastDA));
@@ -302,7 +336,11 @@ function renderProfile(dDA) {
   svg.setAttribute("viewBox", "0 0 " + W + " " + H);
   const day = $("dayPick").value || (dDA.length ? dDA[dDA.length - 1].day : null);
   if (day && !$("dayPick").value) { $("dayPick").value = day; $("dayPick").max = day; }
-  if (!day) { svg.innerHTML = ""; return; }
+  if (!day) {
+    svg.innerHTML = el("text", { x: W / 2, y: H / 2, "text-anchor": "middle", "font-size": 14, fill: "#9a6700" },
+      "Aucune donnée day-ahead — voir le diagnostic ci-dessous.");
+    return;
+  }
   const plotW = W - left - right, plotH = H - top - bot;
   const hDA = bucket(state.da, 60).get(day), hID = bucket(state.id, 60).get(day);
   const hourVals = [];
@@ -387,38 +425,8 @@ function render() {
   renderTable(dDA, dID);
 }
 
-/* ============ CHARGEMENT : JSON same-origin d'abord, live ensuite ============ */
-async function load() {
-  const r = rangeDays();
-  const diag = [];
-  let da = [], id = [], jsonAt = null, liveN = 0;
-  try {
-    const res = await fetch(CONFIG.dataJson, { cache: "no-store" });
-    if (!res.ok) throw new Error("HTTP " + res.status);
-    const j = await res.json();
-    jsonAt = j.generated_at || null;
-    da = (j.da || []).map(pt => ({ t: pt[0], p: pt[1] }));
-    id = (j.id || []).map(pt => ({ t: pt[0], p: pt[1] }));
-    diag.push("data/tb_fr.json : OK, " + da.length + " pts DA" + (id.length ? ", " + id.length + " pts ID" : ", ID vide") +
-      (jsonAt ? ", généré le " + new Date(jsonAt).toLocaleString("fr-FR") : ""));
-  } catch (e) {
-    diag.push("data/tb_fr.json : KO (" + e.message + ") — la page doit être servie en http(s), pas en file://");
-  }
-  try {
-    const live = await fetchDA(r.start, r.end);
-    liveN = live.length;
-    if (liveN) {
-      const m = new Map();
-      for (const pt of da) m.set(pt.t, pt.p);
-      for (const pt of live) m.set(pt.t, pt.p);
-      da = Array.from(m, kv => ({ t: kv[0], p: kv[1] })).sort((a, b) => a.t - b.t);
-    }
-    diag.push("energy-charts.info (live " + r.start + " → " + r.end + ") : OK, " + liveN + " pts");
-  } catch (e) {
-    diag.push("energy-charts.info : KO (" + e.message + ") — limite ~2 req/min/IP ou cross-origin bloqué ; le JSON ci-dessus suffit");
-  }
-  state.da = da;
-  state.id = id;
+/* ============ CHARGEMENT : JSON same-origin d'abord, on rend tout de suite, live ensuite en arrière-plan ============ */
+function majBadges(da, id, jsonAt) {
   $("bDA").textContent = "DA : " + da.length + " pts 15 min";
   $("bDA").className = "badge " + (da.length ? "ok" : "warn");
   $("bID").textContent = id.length ? "ID : " + id.length + " pts (tb_fr.json)" : "ID : n/a (secrets RTE non renseignés)";
@@ -428,16 +436,68 @@ async function load() {
   const lastDay = lastT ? dayHour(lastT).day : null;
   $("fresh").textContent = (jsonAt ? "data/tb_fr.json généré le " + new Date(jsonAt).toLocaleString("fr-FR") + " · " : "") +
     (lastDay ? "données jusqu'au " + lastDay + " · " : "") + "cache navigateur 1 h";
-  $("warn").textContent = da.length ? "" :
-    "AUCUNE DONNÉE AFFICHÉE. " + diag.join(" ; ") + ". Ouvrez la page publiée (https://mb0102.github.io/Tableau-de-bord-TBx/tufte.html), pas une copie locale en file://.";
+}
+async function load() {
+  const r = rangeDays();
+  const diag = [];
+  let jsonAt = null;
+  // 1) source fiable, même origine : on la lit d'abord et on rend immédiatement
+  try {
+    const res = await fetchWithTimeout(CONFIG.dataJson, 20000, { cache: "no-store" });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const j = await res.json();
+    jsonAt = j.generated_at || null;
+    state.da = (j.da || []).map(pt => ({ t: pt[0], p: pt[1] }));
+    state.id = (j.id || []).map(pt => ({ t: pt[0], p: pt[1] }));
+    diag.push("data/tb_fr.json : OK, " + state.da.length + " pts DA" +
+      (state.id.length ? ", " + state.id.length + " pts ID" : ", ID vide (secrets RTE ?)") +
+      (jsonAt ? ", généré le " + new Date(jsonAt).toLocaleString("fr-FR") : ""));
+  } catch (e) {
+    state.da = []; state.id = [];
+    diag.push("data/tb_fr.json : KO (" + errText(e) + ") — la page doit être servie en http(s), pas en file://");
+  }
   $("diagList").innerHTML = diag.map(d => "<li>" + d + "</li>").join("");
-  render();
+  majBadges(state.da, state.id, jsonAt);
+  $("warn").textContent = state.da.length ? "" :
+    "AUCUNE DONNÉE AFFICHÉE. " + diag.join(" ; ") + ". Ouvrez la page publiée (https://mb0102.github.io/Tableau-de-bord-TBx/tufte.html), pas une copie locale en file://.";
+  render(); // ← rendu immédiat : ne dépend JAMAIS de la source live
+  // 2) day-ahead live en arrière-plan avec timeout : n'améliore l'affichage que s'il réussit
+  fetchDA(r.start, r.end).then(live => {
+    if (!live.length) return;
+    const m = new Map();
+    for (const pt of state.da) m.set(pt.t, pt.p);
+    let added = 0;
+    for (const pt of live) { if (!m.has(pt.t)) added++; m.set(pt.t, pt.p); }
+    if (!added && state.da.length) { diagPush("energy-charts.info (live " + r.start + " → " + r.end + ") : OK, " + live.length + " pts (déjà couverts par le JSON)"); return; }
+    state.da = Array.from(m, kv => ({ t: kv[0], p: kv[1] })).sort((a, b) => a.t - b.t);
+    diagPush("energy-charts.info (live " + r.start + " → " + r.end + ") : OK, " + live.length + " pts, +" + added + " nouveaux");
+    majBadges(state.da, state.id, jsonAt);
+    if (state.da.length) $("warn").textContent = "";
+    render();
+  }).catch(e => {
+    diagPush("energy-charts.info : KO (" + errText(e) + ") — limite ~2 req/min/IP ou cross-origin bloqué ; le JSON local suffit");
+  });
 }
 // INIT
 $("refresh").onclick = load;
 $("range").onchange = load;
 $("gran").onchange = render;
 $("dayPick").onchange = render;
+$("csvBtn").onclick = () => {
+  const step = +$("gran").value;
+  const dDA = dailyTB(state.da, step), dID = dailyTB(state.id, step);
+  const byId = new Map(dID.map(d => [d.day, d]));
+  let csv = "date,tb1_da_eur_mwh,tb2_da_eur_mwh,tb1_id_eur_mwh,tb2_id_eur_mwh,ratio_tb2_id_da\n";
+  for (const d of dDA.slice().reverse()) {
+    const x = byId.get(d.day);
+    csv += [d.day, d.tb1.toFixed(2), d.tb2.toFixed(2), x ? x.tb1.toFixed(2) : "", x ? x.tb2.toFixed(2) : "", x ? (x.tb2 / d.tb2).toFixed(3) : ""].join(",") + "\n";
+  }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  a.download = "tb_fr_" + new Date().toISOString().slice(0, 10) + ".csv";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
 load();
 </script>
 </body>
