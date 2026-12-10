@@ -19,7 +19,7 @@ OUT = os.getenv("OUT", "data/tb_fr.json")
 EC = "https://api.energy-charts.info/price?bzn=FR&start={s}&end={e}"
 RTE_TOKEN = "https://digital.iservices.rte-france.com/token/oauth/"
 RTE_API = "https://digital.iservices.rte-france.com/open_api/"
-RTE_ID_RESOURCE = os.getenv("RTE_ID_RESOURCE", "wholesale_market/v1/epex_spot_power_exchanges")
+RTE_ID_RESOURCE = os.getenv("RTE_ID_RESOURCE") or "wholesale_market/v1/epex_spot_power_exchanges"
 STATUS_OUT = os.getenv("STATUS_OUT", "data/rte_status.json")
 
 
@@ -49,7 +49,13 @@ def http_json(url, headers=None, data=None, retries=5):
                 print(f"HTTP {e.code} sur {url[:80]}, retry dans {wait}s ({attempt + 1}/{retries})", file=sys.stderr)
                 time.sleep(wait)
                 continue
-            raise
+            try:
+                body = e.read().decode("utf-8", "replace")[:200]
+            except Exception:
+                body = ""
+            err = RuntimeError(f"HTTP {e.code} sur {url[:90]} body={body}")
+            err.code = e.code
+            raise err
     raise RuntimeError(f"echec apres {retries} tentatives: {url[:80]} (derniere erreur: {last})")
 
 
