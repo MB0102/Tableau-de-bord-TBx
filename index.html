@@ -267,7 +267,7 @@ function load() {
       if (!res.ok) throw new Error("HTTP " + res.status);
       return res.json();
     }).then(function (j) {
-      if (!da.length && j.da) da = j.da.map(function (pt) { return { t: pt[0], p: pt[1] }; });
+      if (j.da && j.da.length) { var m0 = {}; j.da.forEach(function (pt) { m0[pt[0]] = pt[1]; }); da.forEach(function (pt) { m0[pt.t] = pt.p; }); da = Object.keys(m0).map(function (k) { return { t: +k, p: m0[k] }; }).sort(function (a, b) { return a.t - b.t; }); }
       state.id = (j.id || []).map(function (pt) { return { t: pt[0], p: pt[1] }; });
       $("bJSON").textContent = "data/tb_fr.json : present (genere le " + new Date(j.generated_at).toLocaleString("fr-FR") + ")";
       $("bJSON").className = "badge ok";

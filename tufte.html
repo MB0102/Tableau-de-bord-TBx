@@ -25,6 +25,7 @@
        cursor:pointer; padding:0 2px; color:var(--ink); }
   .note { font-size:12.5px; color:var(--mut); margin-top:6px; }
   .note a { color:var(--accent); text-decoration:none; border-bottom:1px solid #c9dcf0; }
+  .warnline { color:#9a6700; }
   svg { display:block; width:100%; height:auto; }
   .kpis { display:flex; flex-wrap:wrap; gap:34px; margin:14px 0 2px; }
   .kpi .lab { font-size:11px; text-transform:uppercase; letter-spacing:.1em; color:var(--mut); margin-bottom:2px; }
@@ -38,7 +39,10 @@
   td { text-align:right; padding:3px 8px; }
   tbody tr:last-child td { border-bottom:2px solid var(--ink); }
   .scroll { max-height:380px; overflow:auto; }
-  footer { margin-top:34px; font-size:12.5px; color:var(--mut); border-top:1px solid #e8e8e8; padding-top:10px; }
+  .diag { font-size:12.5px; color:var(--mut); margin-top:22px; }
+  .diag summary { cursor:pointer; color:var(--ink); }
+  .diag li { margin:2px 0; }
+  footer { margin-top:30px; font-size:12.5px; color:var(--mut); border-top:1px solid #e8e8e8; padding-top:10px; }
   footer a { color:var(--accent); text-decoration:none; border-bottom:1px solid #c9dcf0; }
   code { font-size:12px; }
 </style>
@@ -57,36 +61,42 @@
     · jour <input type="date" id="dayPick" />
     · <button id="refresh">actualiser</button>
   </p>
+  <p class="note" id="fresh"></p>
+  <p class="note warnline" id="warn"></p>
 
   <p id="ledeStats" class="note"></p>
   <div id="kpis" class="kpis"></div>
 
   <h2>Spreads journaliers : TB2 (panneau haut), TB1 (panneau bas)</h2>
   <svg id="cDaily" viewBox="0 0 980 300" role="img" aria-label="TB1 et TB2 journaliers, day-ahead vs intraday"></svg>
-  <p class="note">Lecture directe en bout de courbe : day-ahead en noir, intraday en bleu. Jour calendaire Europe/Paris ;
+  <p class="note">Lecture directe en bout de courbe : day-ahead en noir, intraday en bleu, moyenne en pointillés gris. Jour calendaire Europe/Paris ;
     benchmark horaire = moyenne des pas 15 min (méthodologie <a href="https://modoenergy.com/benchmarks/methodology/spread/tbs">Modo Energy</a>).</p>
 
   <h2>Profil horaire du jour sélectionné</h2>
   <svg id="cProfile" viewBox="0 0 980 220" role="img" aria-label="Profil horaire des prix day-ahead et intraday"></svg>
-  <p class="note">Barres day-ahead (€/MWh), base zéro. Noir = 2 heures les plus chères, gris = 2 heures les moins chères :
-    TB1 = max − min, TB2 = (somme des noires) − (somme des grises). Ligne bleue = intraday horaire si disponible.</p>
+  <p class="note" id="profNote"></p>
 
   <h2>Historique journalier</h2>
   <div class="scroll">
   <table id="tbl">
-    <caption>€/MWh/jour, tri décroissant. « n/a » = intraday non alimenté (secrets RTE à renseigner).</caption>
+    <caption>€/MWh/jour, tri décroissant. « max » = plus forte valeur TB2 DA de la période. « n/a » = intraday non alimenté (secrets RTE à renseigner).</caption>
     <thead><tr><th>Date</th><th>TB1 DA</th><th>TB2 DA</th><th>TB1 ID</th><th>TB2 ID</th><th>TB2 ID/DA</th></tr></thead>
     <tbody></tbody>
   </table>
   </div>
 
+  <details class="diag">
+    <summary>Diagnostic des sources (utile si aucune donnée ne s'affiche)</summary>
+    <ul id="diagList"></ul>
+  </details>
+
   <footer>
-    Sources : day-ahead en direct via <a href="https://api.energy-charts.info/llms-full.txt">api.energy-charts.info/price?bzn=FR</a>
-    (pas 15 min, CORS ouvert, licence CC BY 4.0, attribution energy-charts.info / Bundesnetzagentur | SMARD.de, cache local 1 h pour respecter la limite ~2 req/min) ;
-    historique + intraday via <code>data/tb_fr.json</code> produit par le workflow GitHub Actions du
-    <a href="https://github.com/MB0102/Tableau-de-bord-TBx">repo</a> (API RTE « Wholesale Market », données EPEX SPOT SE / Nord Pool AS, usage interne).
+    Sources : historique + intraday via <code>data/tb_fr.json</code> (même origine, lu en premier) produit par le workflow GitHub Actions du
+    <a href="https://github.com/MB0102/Tableau-de-bord-TBx">repo</a> (API RTE « Wholesale Market », données EPEX SPOT SE / Nord Pool AS, usage interne) ;
+    appoint live day-ahead via <a href="https://api.energy-charts.info/llms-full.txt">api.energy-charts.info/price?bzn=FR</a>
+    (pas 15 min, CORS ouvert, licence CC BY 4.0, attribution energy-charts.info / Bundesnetzagentur | SMARD.de, limite ~2 req/min donc cache local 1 h).
     Méthodologie TB : <a href="https://modoenergy.com/benchmarks/methodology/spread/tbs">Modo Energy</a>.
-    Page 100% statique, calculs faits côté client, aucun traceur.
+    Page 100% statique, calculs faits côté client, aucun traceur. Ouvrez la page publiée, pas une copie locale en file:// (fetch y est bloqué).
   </footer>
 </main>
 
@@ -107,6 +117,7 @@ function dayHour(ts) {
 }
 const fr1 = n => n.toLocaleString("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const fr2 = n => n.toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const fr0 = n => n.toLocaleString("fr-FR", { maximumFractionDigits: 0 });
 const store = {
   get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
@@ -121,7 +132,7 @@ async function fetchDA(start, end) {
   const url = "https://api.energy-charts.info/price?bzn=" + CONFIG.zone + "&start=" + start + "&end=" + end;
   const ck = "tbda_" + CONFIG.zone + "_" + start + "_" + end;
   const c = store.get(ck);
-  if (c) { const j = JSON.parse(c); if (Date.now() - j.at < 36e5) return j.points; }
+  if (c) { try { const j = JSON.parse(c); if (Date.now() - j.at < 36e5) return j.points; } catch (e) {} }
   let tries = 0;
   for (;;) {
     const res = await fetch(url);
@@ -203,8 +214,9 @@ function renderKpis(dDA, dID) {
   const last = dDA[dDA.length - 1];
   const lastId = last ? (dID.find(d => d.day === last.day) || null) : null;
   $("ledeStats").textContent = last
-    ? "Dernier jour (" + last.day + ") : TB2 DA = " + fr1(last.tb2) + " €/MWh, TB1 DA = " + fr1(last.tb1) + " €/MWh ; intraday : " +
-      (lastId ? "TB2 ID = " + fr1(lastId.tb2) + ", TB1 ID = " + fr1(lastId.tb1) + ", ratio ID/DA = " + fr2(lastId.tb2 / last.tb2) + "×" : "n/a (secrets RTE non configurés)")
+    ? "Dernier jour (" + last.day + ") : TB2 DA = " + fr1(last.tb2) + " €/MWh, TB1 DA = " + fr1(last.tb1) + " €/MWh" +
+      " ; annualisé ×365 : TB2 DA = " + fr0(last.tb2 * 365) + " €/MW/an" +
+      " ; intraday : " + (lastId ? "TB2 ID = " + fr1(lastId.tb2) + ", TB1 ID = " + fr1(lastId.tb1) + ", ratio ID/DA = " + fr2(lastId.tb2 / last.tb2) + "×" : "n/a (secrets RTE non configurés)")
     : "Aucune donnée.";
   const items = [
     ["TB2 day-ahead", dDA.map(d => d.tb2), INK],
@@ -258,6 +270,9 @@ function renderDaily(dDA, dID) {
       out += el("line", { x1: left, y1: y(t).toFixed(1), x2: left + plotW, y2: y(t).toFixed(1), stroke: "#f2f2f2", "stroke-width": 1 });
       out += el("text", { x: left - 8, y: (y(t) + 3.5).toFixed(1), "text-anchor": "end", "font-size": 10, fill: "#666" }, fr1(t));
     }
+    const mean = p.da.reduce((a, v) => a + v, 0) / p.da.length;
+    out += el("line", { x1: left, y1: y(mean).toFixed(1), x2: left + plotW, y2: y(mean).toFixed(1), stroke: "#bbbbbb", "stroke-width": 1, "stroke-dasharray": "2 3" });
+    out += el("text", { x: left + 4, y: (y(mean) - 3).toFixed(1), "font-size": 10, fill: "#999999" }, "moy " + fr1(mean));
     out += el("text", { x: left, y: y0 - 8, "font-size": 11, fill: "#666", "letter-spacing": ".1em" }, (p.key + " · €/MWh/jour").toUpperCase());
     if (pi === panels.length - 1) {
       out += el("line", { x1: x(0).toFixed(1), y1: y0 + panelH, x2: x(n - 1).toFixed(1), y2: y0 + panelH, stroke: INK, "stroke-width": 1 });
@@ -293,7 +308,7 @@ function renderProfile(dDA) {
   const hourVals = [];
   for (let i = 0; i < 24; i++) hourVals.push(hDA && hDA.has(i) ? hDA.get(i)[0] / hDA.get(i)[1] : null);
   const present = hourVals.map((v, i) => ({ v: v, i: i })).filter(o => o.v != null).sort((a, b) => b.v - a.v);
-  if (!present.length) { svg.innerHTML = ""; return; }
+  if (!present.length) { svg.innerHTML = ""; $("profNote").textContent = "Pas de données pour le " + day + "."; return; }
   let max = Math.max.apply(null, present.map(o => o.v));
   let min = Math.min(0, Math.min.apply(null, present.map(o => o.v)));
   if (max === min) max = min + 1;
@@ -338,16 +353,25 @@ function renderProfile(dDA) {
     }
   }
   svg.innerHTML = out;
+  const pv = present.map(o => o.v);
+  const s = pv.slice().sort((a, b) => b - a);
+  const tb1 = s[0] - s[s.length - 1], tb2 = (s[0] + s[1]) - (s[s.length - 2] + s[s.length - 1]);
+  $("profNote").textContent = "Jour " + day + " : TB1 DA = " + fr1(tb1) + " €/MWh, TB2 DA = " + fr1(tb2) + " €/MWh" +
+    (hID ? " ; intraday disponible (ligne bleue)" : " ; intraday n/a") +
+    ". Barres day-ahead, base zéro ; noir = 2 h les plus chères, gris = 2 h les moins chères (TB1 = max − min, TB2 = somme noires − somme grises).";
 }
 
 function renderTable(dDA, dID) {
   const byId = new Map(dID.map(d => [d.day, d]));
+  let maxTB2 = -Infinity, maxDay = null;
+  for (const d of dDA) if (d.tb2 > maxTB2) { maxTB2 = d.tb2; maxDay = d.day; }
   const tb = $("tbl").querySelector("tbody");
   tb.innerHTML = "";
   for (const d of dDA.slice().reverse()) {
     const x = byId.get(d.day);
     const tr = document.createElement("tr");
-    tr.innerHTML = "<td>" + d.day + "</td><td>" + fr1(d.tb1) + "</td><td>" + fr1(d.tb2) + "</td><td>" +
+    tr.innerHTML = "<td>" + d.day + "</td><td>" + fr1(d.tb1) + "</td><td>" + fr1(d.tb2) +
+      (d.day === maxDay ? ' <span style="font-size:10px;color:#666">max</span>' : "") + "</td><td>" +
       (x ? fr1(x.tb1) : "n/a") + "</td><td>" + (x ? fr1(x.tb2) : "n/a") + "</td><td>" +
       (x ? fr2(x.tb2 / d.tb2) + "×" : "n/a") + "</td>";
     tb.appendChild(tr);
@@ -363,28 +387,50 @@ function render() {
   renderTable(dDA, dID);
 }
 
-/* ============ CHARGEMENT ============ */
+/* ============ CHARGEMENT : JSON same-origin d'abord, live ensuite ============ */
 async function load() {
   const r = rangeDays();
-  let da = [];
-  try {
-    da = await fetchDA(r.start, r.end);
-    $("bDA").textContent = "DA : energy-charts.info, " + da.length + " pts 15 min";
-    $("bDA").className = "badge ok";
-  } catch (e) {
-    $("bDA").textContent = "DA : erreur energy-charts (" + e.message + ")";
-    $("bDA").className = "badge warn";
-  }
+  const diag = [];
+  let da = [], id = [], jsonAt = null, liveN = 0;
   try {
     const res = await fetch(CONFIG.dataJson, { cache: "no-store" });
     if (!res.ok) throw new Error("HTTP " + res.status);
     const j = await res.json();
-    if (!da.length && j.da) da = j.da.map(pt => ({ t: pt[0], p: pt[1] }));
-    state.id = (j.id || []).map(pt => ({ t: pt[0], p: pt[1] }));
-  } catch (e) { /* fichier absent : intraday non disponible */ }
-  $("bID").textContent = state.id.length ? "ID : data/tb_fr.json, " + state.id.length + " pts" : "ID : n/a (secrets RTE)";
-  $("bID").className = "badge " + (state.id.length ? "ok" : "warn");
+    jsonAt = j.generated_at || null;
+    da = (j.da || []).map(pt => ({ t: pt[0], p: pt[1] }));
+    id = (j.id || []).map(pt => ({ t: pt[0], p: pt[1] }));
+    diag.push("data/tb_fr.json : OK, " + da.length + " pts DA" + (id.length ? ", " + id.length + " pts ID" : ", ID vide") +
+      (jsonAt ? ", généré le " + new Date(jsonAt).toLocaleString("fr-FR") : ""));
+  } catch (e) {
+    diag.push("data/tb_fr.json : KO (" + e.message + ") — la page doit être servie en http(s), pas en file://");
+  }
+  try {
+    const live = await fetchDA(r.start, r.end);
+    liveN = live.length;
+    if (liveN) {
+      const m = new Map();
+      for (const pt of da) m.set(pt.t, pt.p);
+      for (const pt of live) m.set(pt.t, pt.p);
+      da = Array.from(m, kv => ({ t: kv[0], p: kv[1] })).sort((a, b) => a.t - b.t);
+    }
+    diag.push("energy-charts.info (live " + r.start + " → " + r.end + ") : OK, " + liveN + " pts");
+  } catch (e) {
+    diag.push("energy-charts.info : KO (" + e.message + ") — limite ~2 req/min/IP ou cross-origin bloqué ; le JSON ci-dessus suffit");
+  }
   state.da = da;
+  state.id = id;
+  $("bDA").textContent = "DA : " + da.length + " pts 15 min";
+  $("bDA").className = "badge " + (da.length ? "ok" : "warn");
+  $("bID").textContent = id.length ? "ID : " + id.length + " pts (tb_fr.json)" : "ID : n/a (secrets RTE non renseignés)";
+  $("bID").className = "badge " + (id.length ? "ok" : "warn");
+  let lastT = 0;
+  for (const pt of da) if (pt.t > lastT) lastT = pt.t;
+  const lastDay = lastT ? dayHour(lastT).day : null;
+  $("fresh").textContent = (jsonAt ? "data/tb_fr.json généré le " + new Date(jsonAt).toLocaleString("fr-FR") + " · " : "") +
+    (lastDay ? "données jusqu'au " + lastDay + " · " : "") + "cache navigateur 1 h";
+  $("warn").textContent = da.length ? "" :
+    "AUCUNE DONNÉE AFFICHÉE. " + diag.join(" ; ") + ". Ouvrez la page publiée (https://mb0102.github.io/Tableau-de-bord-TBx/tufte.html), pas une copie locale en file://.";
+  $("diagList").innerHTML = diag.map(d => "<li>" + d + "</li>").join("");
   render();
 }
 // INIT

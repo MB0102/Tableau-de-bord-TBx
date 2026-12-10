@@ -4,6 +4,7 @@ Dashboard statique qui suit les spreads top-bottom **TB1** et **TB2** sur la zon
 
 - Page publiee : https://mb0102.github.io/Tableau-de-bord-TBx/
 - Version Tufte (data-ink maximal, SVG sans dépendance, zéro CDN) : https://mb0102.github.io/Tableau-de-bord-TBx/tufte.html
+- v2 robuste : `tufte.html` lit d'abord `data/tb_fr.json` (même origine, aucun risque CORS / rate-limit), puis ajoute le day-ahead live energy-charts.info en appoint ; un panneau « Diagnostic des sources » dans la page indique quelle source a échoué si aucune donnée ne s'affiche. `scripts/fetch_tb.py` retente les 429/5xx et ne remplace jamais des données existantes par un fetch vide.
 - Definitions (methodologie [Modo Energy](https://modoenergy.com/benchmarks/methodology/spread/tbs)) : TB1 = periode la plus chere - la moins chere du jour ; TB2 = somme des 2 periodes les plus cheres - somme des 2 moins cheres ; jour calendaire Europe/Paris ; si le pas de marche est plus fin que le benchmark, on moyenne d'abord (15 min -> horaire pour le benchmark horaire). Spread en EUR/MWh/jour (= EUR/MW/jour) ; valeur annualisee Modo = spread x 365.
 
 ## Fonctionnement
