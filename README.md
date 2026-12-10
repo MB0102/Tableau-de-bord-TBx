@@ -11,6 +11,7 @@ Dashboard statique qui suit les spreads top-bottom **TB1** et **TB2** sur la zon
 
 - `index.html` et `tufte.html` lisent d'abord `data/tb_fr.json`, puis ajoutent le **day-ahead en direct** depuis l'API publique energy-charts.info (`GET /price?bzn=FR`, pas 15 min, CORS ouvert, CC BY 4.0) en arrière-plan avec timeout, avec un cache `localStorage` (1 h) pour respecter la limite de debit (~2 req/min).
 - `.github/workflows/update-data.yml` (cron + push) execute `scripts/fetch_tb.py` qui ecrit `data/tb_fr.json` (DA historique + intraday via l'API RTE Wholesale Market si les secrets `RTE_CLIENT_ID` / `RTE_CLIENT_SECRET` sont renseignes dans Settings > Secrets > Actions) et le commit automatiquement.
+- Déclenchement manuel du 2026-12-10 après ajout des secrets RTE (vérification intraday).
 - La page lit `data/tb_fr.json` pour l'**intraday** (et en secours pour le DA si l'API live est indisponible).
 
 ## Sources de donnees
