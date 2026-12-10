@@ -300,7 +300,7 @@ function renderDaily(dDA, dID) {
       for (let k = 0; k < nt; k++) {
         const i = Math.round(k * (n - 1) / Math.max(1, nt - 1));
         out += el("line", { x1: x(i).toFixed(1), y1: y0 + panelH, x2: x(i).toFixed(1), y2: y0 + panelH + 4, stroke: INK, "stroke-width": 1 });
-        out += el("text", { x: x(i).toFixed(1), y: y0 + panelH + 16, "text-anchor": "middle", "font-size": 10, fill: "#666" }, dDA[i].day.slice(8) + "/" + dDA[i].day.slice(5, 7));
+        out += el("text", { x: x(i).toFixed(1), y: y0 + panelH + 16, "text-anchor": "middle", "font-size": 10, fill: "#666" }, dDA[i].day.slice(8) + "/" + dDA[i].day.slice(5, 7) + "/" + dDA[i].day.slice(2, 4));
       }
     }
     out += linePath(p.id, x, y, ACCENT);
@@ -311,7 +311,7 @@ function renderDaily(dDA, dID) {
       const mx = x(mi), my = y(p.da[mi]), atEnd = mi >= n - 2;
       out += el("circle", { cx: mx.toFixed(1), cy: my.toFixed(1), r: 3.2, fill: "none", stroke: INK, "stroke-width": 1 });
       out += el("text", { x: (atEnd ? mx - 7 : mx + 7).toFixed(1), y: (my - 7).toFixed(1), "text-anchor": atEnd ? "end" : "start", "font-size": 10, fill: "#666" },
-        "max " + dDA[mi].day.slice(8) + "/" + dDA[mi].day.slice(5, 7) + " : " + fr1(p.da[mi]));
+        "max " + dDA[mi].day.slice(8) + "/" + dDA[mi].day.slice(5, 7) + "/" + dDA[mi].day.slice(0, 4) + " : " + fr1(p.da[mi]));
     }
     const lastDA = p.da[n - 1], lastID = p.id[n - 1];
     out += el("circle", { cx: x(n - 1).toFixed(1), cy: y(lastDA).toFixed(1), r: 2.6, fill: INK });
