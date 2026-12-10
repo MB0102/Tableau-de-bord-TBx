@@ -88,14 +88,14 @@
   <summary>Sources de donnees, configuration et methodologie</summary>
   <ul>
     <li><b>Day-ahead (lecture directe navigateur)</b> : API energy-charts.info, <code>GET /price?bzn=FR</code>, pas 15 min, CORS ouvert, CC BY 4.0 (attribution energy-charts.info / Bundesnetzagentur | SMARD.de). Limite ~2 req/min : la page fait <b>une seule requete</b> par plage et met le resultat en cache <code>localStorage</code> (1 h). Doc : <a href="https://api.energy-charts.info/llms-full.txt">llms-full.txt</a>.</li>
-    <li><b>Intraday + historique consolide</b> : fichier <code>data/tb_fr.json</code> produit par le workflow GitHub Actions (<code>.github/workflows/update-data.yml</code> + <code>scripts/fetch_tb.py</code>), qui interroge l'API RTE Wholesale Market (compte gratuit sur data.rte-france.com, abonnement API, OAuth2) ; ressource EPEX publiee aussi sur <a href="https://www.data.gouv.fr/datasets/wholesale-market">data.gouv.fr (wholesale-market)</a>. Secrets a renseigner dans Settings &gt; Secrets &gt; Actions : <code>RTE_CLIENT_ID</code>, <code>RTE_CLIENT_SECRET</code>. Sans ce fichier, l'intraday affiche "non configure".</li>
+    <li><b>Historique consolide DA</b> : fichier <code>data/tb_fr.json</code> produit par le workflow GitHub Actions (<code>.github/workflows/update-data.yml</code> + <code>scripts/fetch_tb.py</code>). <b>Intraday</b> : pas de source gratuite — l'API RTE Wholesale Market v3 n'expose que <code>france_power_exchanges</code> (day-ahead J/J+1, sans parametre de plage ; <a href="https://data.rte-france.com/documents/20182/224298/FR_GU_API_Wholesale_Market_v03.00.pdf">guide v3.0</a>, aussi publie sur <a href="https://www.data.gouv.fr/datasets/wholesale-market">data.gouv.fr</a>) ; l'intraday continu EPEX (M7) est payant (<a href="https://webshop.eex-group.com/epex-spot-public-market-data">EEX webshop</a>). Colonnes ID = "n/a".</li>
     <li><b>Backup DA cote serveur</b> : ENTSO-E Transparency, <code>documentType=A44</code>, domaine <code>10YFR-RTE------C</code>, token gratuit (pas de CORS, donc serveur uniquement).</li>
     <li><b>Intraday officiel EPEX</b> : payant (Continuous Intraday Market Data API via <a href="https://webshop.eex-group.com/epex-spot-public-market-data">EEX webshop</a>), possible via secrets GitHub Actions.</li>
     <li><b>Methodologie TB</b> : <a href="https://modoenergy.com/benchmarks/methodology/spread/tbs">Modo Energy, TBs Methodology</a>. TB1 = periode la plus chere - la moins chere ; TB2 = somme des 2 plus cheres - somme des 2 moins cheres ; jour calendaire local (Europe/Paris) ; si le pas de marche est plus fin que le benchmark, on moyenne d'abord (15 min -&gt; horaire). Valeur annualisee Modo = spread journalier x 365.</li>
   </ul>
 </details>
 <footer>
-  Prix day-ahead : energy-charts.info / donnees EPEX SPOT, licence CC BY 4.0 (attribution requise). Donnees intraday : API RTE Wholesale Market (donnees EPEX SPOT SE / Nord Pool AS, usage interne uniquement). Methodologie TB : Modo Energy. Page 100% statique, calculs faits cote client.
+  Prix day-ahead : energy-charts.info / donnees EPEX SPOT, licence CC BY 4.0 (attribution requise). Pas de source intraday gratuite (voir ci-dessus). Methodologie TB : Modo Energy. Page 100% statique, calculs faits cote client.
 </footer>
 
 <script>
@@ -272,7 +272,7 @@ function load() {
     $("bJSON").textContent = "data/tb_fr.json : absent (sera généré par le workflow GitHub Actions)";
     $("bJSON").className = "badge warn";
   }).finally(function () {
-    $("bID").textContent = state.id.length ? "ID : data/tb_fr.json (" + state.id.length + " pts)" : "ID : non configuré (voir workflow GitHub Actions + secrets RTE)";
+    $("bID").textContent = state.id.length ? "ID : data/tb_fr.json (" + state.id.length + " pts)" : "ID : n/a (pas de source intraday gratuite)";
     $("bID").className = "badge " + (state.id.length ? "ok" : "warn");
     $("bDA").textContent = "DA : " + state.da.length + " pts (tb_fr.json)";
     $("bDA").className = "badge " + (state.da.length ? "ok" : "warn");
