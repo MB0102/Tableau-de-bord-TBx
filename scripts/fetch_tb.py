@@ -1,6 +1,7 @@
 import base64
 import json
 import os
+import re
 import sys
 import time
 import urllib.error
@@ -74,6 +75,9 @@ def fetch_id_rte():
     st["secrets_present"] = bool(cid and secret)
     st["cid_len"] = len(cid or "")
     st["secret_len"] = len(secret or "")
+    st["cid_is_uuid"] = bool(re.fullmatch(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}", cid or ""))
+    st["cid_trim_diff"] = len(cid or "") - len((cid or "").strip())
+    st["secret_trim_diff"] = len(secret or "") - len((secret or "").strip())
     if not (cid and secret):
         print("RTE_CLIENT_ID/SECRET absents -> intraday non recupere (normal si secrets non configures)")
         st.update(ok=False, step="secrets", error="RTE_CLIENT_ID/SECRET absents")
