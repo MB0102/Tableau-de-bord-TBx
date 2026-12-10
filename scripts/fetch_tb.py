@@ -1,14 +1,3 @@
-#!/usr/bin/env python3
-"""Alimente data/tb_fr.json pour le dashboard TB1/TB2 France.
-
-DA  : API publique energy-charts.info (pas de cle, CC BY 4.0) avec retries/backoff
-      (limite ~2 req/min/IP -> 429 possibles, on respecte Retry-After).
-ID  : API RTE Wholesale Market (OAuth2 client_credentials) si RTE_CLIENT_ID /
-      RTE_CLIENT_SECRET sont definis dans les secrets GitHub Actions.
-
-Regle d'or : ne JAMAIS ecraser des donnees existantes par un fetch vide
-(429, panne, timeout, etc.). Si un fetch echoue, on conserve l'ancien bloc.
-"""
 import base64
 import json
 import os
@@ -31,6 +20,18 @@ EC = "https://api.energy-charts.info/price?bzn=FR&start={s}&end={e}"
 RTE_TOKEN = "https://digital.iservices.rte-france.com/token/oauth/"
 RTE_API = "https://digital.iservices.rte-france.com/open_api/"
 RTE_ID_RESOURCE = os.getenv("RTE_ID_RESOURCE", "wholesale_market/v1/epex_spot_power_exchanges")
+STATUS_OUT = os.getenv("STATUS_OUT", "data/rte_status.json")
+
+
+def write_status(st):
+    """Publie un diagnostic (sans aucun secret) pour comprendre pourquoi l'intraday est vide."""
+    try:
+        os.makedirs(os.path.dirname(STATUS_OUT), exist_ok=True)
+        st["at"] = datetime.now(PARIS).isoformat()
+        with open(STATUS_OUT, "w", encoding="utf-8") as f:
+            json.dump(st, f, ensure_ascii=False)
+    except Exception as e:
+        print(f"ecriture du statut KO: {e}", file=sys.stderr)
 
 
 def http_json(url, headers=None, data=None, retries=5):
@@ -61,24 +62,41 @@ def fetch_da():
 
 
 def fetch_id_rte():
+    st = {"resource": RTE_ID_RESOURCE, "days": DAYS}
     cid = os.getenv("RTE_CLIENT_ID")
     secret = os.getenv("RTE_CLIENT_SECRET")
+    st["secrets_present"] = bool(cid and secret)
+    st["cid_len"] = len(cid or "")
+    st["secret_len"] = len(secret or "")
     if not (cid and secret):
         print("RTE_CLIENT_ID/SECRET absents -> intraday non recupere (normal si secrets non configures)")
+        st.update(ok=False, step="secrets", error="RTE_CLIENT_ID/SECRET absents")
+        write_status(st)
         return []
     basic = base64.b64encode(f"{cid}:{secret}".encode()).decode()
-    tok = http_json(
-        RTE_TOKEN,
-        headers={"Authorization": "Basic " + basic},
-        data=urllib.parse.urlencode({"grant_type": "client_credentials"}).encode(),
-    )
+    try:
+        tok = http_json(
+            RTE_TOKEN,
+            headers={"Authorization": "Basic " + basic},
+            data=urllib.parse.urlencode({"grant_type": "client_credentials"}).encode(),
+        )
+        st["token_ok"] = True
+    except Exception as e:
+        st.update(ok=False, step="token", http=getattr(e, "code", None), error=str(e)[:300])
+        write_status(st)
+        raise
     end = datetime.now(PARIS)
     start = end - timedelta(days=DAYS)
     url = RTE_API + RTE_ID_RESOURCE + "?" + urllib.parse.urlencode({
         "start_date": start.strftime("%Y-%m-%dT%H:%M:%S%z"),
         "end_date": end.strftime("%Y-%m-%dT%H:%M:%S%z"),
     })
-    j = http_json(url, headers={"Authorization": "Bearer " + tok["access_token"]})
+    try:
+        j = http_json(url, headers={"Authorization": "Bearer " + tok["access_token"]})
+    except Exception as e:
+        st.update(ok=False, step="api", http=getattr(e, "code", None), error=str(e)[:300])
+        write_status(st)
+        raise
     recs = j.get("values")
     if recs is None:
         recs = next((v for v in j.values() if isinstance(v, list)), [])
@@ -91,6 +109,9 @@ def fetch_id_rte():
         if t and p is not None:
             dt = datetime.fromisoformat(str(t).replace("Z", "+00:00"))
             out.append([int(dt.timestamp()), p])
+    st.update(ok=True, step="api", points=len(out), response_keys=[str(k) for k in list(j.keys())[:10]],
+              rec_sample=(recs[0] if recs else None))
+    write_status(st)
     return out
 
 
