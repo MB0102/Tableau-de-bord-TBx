@@ -97,7 +97,7 @@ def read_old():
 
 def main():
     old_da, old_id = read_old()
-    da, id_ = old_da, old_id
+    da, id_ = old_da, []  # pas de source intraday gratuite : on remet id a zero plutot que garder d'anciennes donnees
     try:
         new_da = fetch_da()
         if new_da:
