@@ -71,6 +71,10 @@
   <p id="ledeStats" class="note"></p>
   <div id="kpis" class="kpis"></div>
 
+  <h2>DA vs ID : nombre de jours</h2>
+  <svg id="cCompare" viewBox="0 0 980 92" role="img" aria-label="Nombre de jours où les TB sont plus élevés en day-ahead ou en intraday"></svg>
+  <p class="note" id="cmpNote"></p>
+
   <h2>Spreads journaliers : TB2 (panneau haut), TB1 (panneau bas)</h2>
   <svg id="cDaily" viewBox="0 0 980 300" role="img" aria-label="TB1 et TB2 journaliers, day-ahead vs intraday"></svg>
   <p class="note">DA en noir, ID en bleu, moyenne en pointillés. Jour calendaire Europe/Paris, benchmark horaire (méthode <a href="https://modoenergy.com/benchmarks/methodology/spread/tbs">Modo Energy</a>) : TB1 = max − min, TB2 = somme des 2 plus hauts − somme des 2 plus bas.</p>
@@ -417,10 +421,58 @@ function renderTable(dDA, dID) {
   }
 }
 
+function applyRange(arr) {
+  //Filtre la fenêtre affichée selon le sélecteur de période (7/30/90/365 j), ancrée sur le dernier jour de données.//
+  if (!arr.length) return arr;
+  const n = +$("range").value;
+  const last = arr[arr.length - 1].day;
+  const cut = new Date(last + "T00:00:00Z");
+  cut.setUTCDate(cut.getUTCDate() - (n - 1));
+  const cutDay = cut.toISOString().slice(0, 10);
+  return arr.filter(d => d.day >= cutDay);
+}
+
+function renderCompare(dDA, dID) {
+  const svg = $("cCompare");
+  const W = 980, left = 52, right = 190, H = 92;
+  svg.setAttribute("viewBox", "0 0 " + W + " " + H);
+  const byId = new Map(dID.map(d => [d.day, d]));
+  const pairs = [];
+  for (const d of dDA) { const x = byId.get(d.day); if (x) pairs.push({ tb1da: d.tb1, tb1id: x.tb1, tb2da: d.tb2, tb2id: x.tb2 }); }
+  if (!pairs.length) {
+    svg.innerHTML = el("text", { x: W / 2, y: H / 2, "text-anchor": "middle", "font-size": 13, fill: "#9a6700" }, "Pas de jours communs DA/ID sur la période.");
+    $("cmpNote").textContent = "";
+    return;
+  }
+  const plotW = W - left - right;
+  let out = "";
+  const rows = [["TB2", "tb2da", "tb2id"], ["TB1", "tb1da", "tb1id"]];
+  rows.forEach((r, ri) => {
+    const y0 = 12 + ri * 38;
+    let daGt = 0, idGt = 0, eq = 0;
+    for (const p of pairs) {
+      if (p[r[1]] > p[r[2]] + 1e-9) daGt++;
+      else if (p[r[2]] > p[r[1]] + 1e-9) idGt++;
+      else eq++;
+    }
+    let x = left;
+    const seg = (cnt, color) => {
+      const w = cnt / pairs.length * plotW;
+      if (w > 0) { out += el("rect", { x: x.toFixed(1), y: y0, width: Math.max(w - 0.5, 0.5).toFixed(1), height: 18, fill: color }); x += w; }
+    };
+    seg(daGt, INK); seg(idGt, ACCENT); seg(eq, "#cccccc");
+    out += el("text", { x: left - 8, y: y0 + 13, "text-anchor": "end", "font-size": 11, fill: "#666" }, r[0]);
+    out += el("text", { x: left + plotW + 8, y: y0 + 13, "font-size": 10.5, fill: "#444" }, "DA>ID " + daGt + " j · ID>DA " + idGt + " j" + (eq ? " · = " + eq + " j" : ""));
+  });
+  svg.innerHTML = out;
+  $("cmpNote").textContent = pairs.length + " jours avec intraday sur la période. Noir = TB plus élevé en day-ahead, bleu = plus élevé en intraday, gris = égalité.";
+}
+
 function render() {
   const step = +$("gran").value;
-  const dDA = dailyTB(state.da, step), dID = dailyTB(state.id, step);
+  const dDA = applyRange(dailyTB(state.da, step)), dID = applyRange(dailyTB(state.id, step));
   renderKpis(dDA, dID);
+  renderCompare(dDA, dID);
   renderDaily(dDA, dID);
   renderProfile(dDA);
   renderTable(dDA, dID);
@@ -481,12 +533,12 @@ async function load() {
 }
 // INIT
 $("refresh").onclick = load;
-$("range").onchange = load;
+$("range").onchange = render;
 $("gran").onchange = render;
 $("dayPick").onchange = render;
 $("csvBtn").onclick = () => {
   const step = +$("gran").value;
-  const dDA = dailyTB(state.da, step), dID = dailyTB(state.id, step);
+  const dDA = applyRange(dailyTB(state.da, step)), dID = applyRange(dailyTB(state.id, step));
   const byId = new Map(dID.map(d => [d.day, d]));
   let csv = "date,tb1_da_eur_mwh,tb2_da_eur_mwh,tb1_id_eur_mwh,tb2_id_eur_mwh,ratio_tb2_id_da\n";
   for (const d of dDA.slice().reverse()) {

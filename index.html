@@ -247,9 +247,17 @@ function renderTable(dDA, dID) {
     tb.appendChild(tr);
   }
 }
+function applyRange(arr) {
+  if (!arr.length) return arr;
+  var n = +$("range").value;
+  var cut = new Date(arr[arr.length - 1].day + "T00:00:00Z");
+  cut.setUTCDate(cut.getUTCDate() - (n - 1));
+  var cutDay = cut.toISOString().slice(0, 10);
+  return arr.filter(function (d) { return d.day >= cutDay; });
+}
 function render() {
   var step = +$("gran").value;
-  var dDA = dailyTB(state.da, step), dID = dailyTB(state.id, step);
+  var dDA = applyRange(dailyTB(state.da, step)), dID = applyRange(dailyTB(state.id, step));
   renderKpis(dDA, dID);
   renderDaily(dDA, dID);
   renderProfile(dDA);
@@ -292,7 +300,7 @@ function load() {
   });
 }
 $("refresh").onclick = load;
-$("range").onchange = load;
+$("range").onchange = render;
 $("gran").onchange = render;
 $("dayPick").onchange = render;
 load();
