@@ -1,11 +1,10 @@
-import base64
 import json
 import os
+import random
 import re
 import sys
 import time
 import urllib.error
-import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
 
@@ -17,20 +16,22 @@ except Exception:  # fallback si zoneinfo indisponible
 
 DAYS = int(os.getenv("HISTORY_DAYS", "400"))
 OUT = os.getenv("OUT", "data/tb_fr.json")
-EC = "https://api.energy-charts.info/price?bzn=FR&start={s}&end={e}"
-RTE_TOKEN = "https://digital.iservices.rte-france.com/token/oauth/"
-RTE_API = "https://digital.iservices.rte-france.com/open_api/"
-# --- Source intraday : scraping des pages publiques "Market Results" d'EPEX SPOT ---
-# L'API RTE Wholesale Market v3 n'expose qu'une ressource, france_power_exchanges, qui est le
-# marche DAY-AHEAD J/J+1 sans parametre de plage (guide v3.0 du 25/10/2024) ; l'intraday
-# trade-level officiel EPEX (M7, indices ID3) est payant. Les pages market-results d'EPEX
-# publient gratuitement (usage interne) des tableaux par date de livraison : Continuous
-# Intraday (M7) et encheres IDA1/2/3, zone FR.
 STATUS_OUT = os.getenv("STATUS_OUT", "data/source_status.json")
+EC = "https://api.energy-charts.info/price?bzn=FR&start={s}&end={e}"
+
+# --- Sources ---
+# Day-ahead FR : API publique energy-charts, sans authentification.
+# Intraday FR : scraping des pages publiques "Market Results" d'EPEX SPOT (Continuous M7
+# 15 min, fallback encheres IDA1/2/3), usage interne uniquement. Recette verifiee en 2026-12 :
+# Continuous n'accepte PAS sub_modality (la page repond "no data"), il faut product=15 ; les
+# valeurs sont dans .js-table-values table, les heures dans .js-table-times ul li, et les
+# lignes 15 min ont la classe lvl-2. Ne PAS envoyer X-Requested-With ni Sec-Fetch, ne PAS
+# reutiliser de cookie de session, et envoyer Referer + UA Chrome : sinon EPEX renvoie une
+# coquille JS (WAF) sans tableau. On verifie aussi le h2 (date reellement rendue).
 
 
 def write_status(st):
-    """Publie un diagnostic (sans aucun secret) pour comprendre pourquoi l'intraday est vide."""
+    """Publie un diagnostic (sans aucun secret) pour comprendre l'etat des sources."""
     try:
         os.makedirs(os.path.dirname(STATUS_OUT), exist_ok=True)
         st["at"] = datetime.now(PARIS).isoformat()
@@ -40,12 +41,12 @@ def write_status(st):
         print(f"ecriture du statut KO: {e}", file=sys.stderr)
 
 
-def http_json(url, headers=None, data=None, retries=5):
-    """GET/POST JSON avec retry + backoff sur 429 et 5xx."""
+def http_json(url, retries=5):
+    """GET JSON avec retry + backoff sur 429 et 5xx."""
     last = None
     for attempt in range(retries):
         try:
-            req = urllib.request.Request(url, headers=headers or {}, data=data)
+            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
             with urllib.request.urlopen(req, timeout=90) as r:
                 return json.loads(r.read().decode())
         except urllib.error.HTTPError as e:
@@ -66,29 +67,26 @@ def http_json(url, headers=None, data=None, retries=5):
 
 
 def fetch_da():
+    """Day-ahead FR sur DAYS jours via energy-charts (remplace tout le bloc a chaque run)."""
     end = datetime.now(PARIS).date() + timedelta(days=1)
     start = end - timedelta(days=DAYS)
     j = http_json(EC.format(s=start.isoformat(), e=end.isoformat()))
-    pts = [[t, p] for t, p in zip(j["unix_seconds"], j["price"]) if p is not None]
-    return pts
+    return [[t, p] for t, p in zip(j["unix_seconds"], j["price"]) if p is not None]
 
 
 EPEX_MR = "https://www.epexspot.com/en/market-results"
-# Recette verifiee en 2026-12 (scraper Aghicha/Epex_scraper) : Continuous n'accepte PAS sub_modality
-# (la page repond "no data"), il faut product=15 ; les valeurs sont dans .js-table-values table,
-# les heures dans .js-table-times ul li, et les lignes 15 min ont la classe lvl-2. Ne PAS envoyer
-# X-Requested-With ni Sec-Fetch, ne PAS ouvrir de session cookie, et envoyer Referer + UA Chrome :
-# sinon EPEX renvoie une coquille JS de 475 Ko sans tableau. Verifier aussi le h2 (date rendue).
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
       "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
       "Accept-Language": "en-US,en;q=0.9",
       "Referer": EPEX_MR}
-ID_SCRAPE_DAYS = intID_SCRAPE_DAYS = int(os.getenv("ID_SCRAPE_DAYS", "3"))
+ID_SCRAPE_DAYS = int(os.getenv("ID_SCRAPE_DAYS", "3"))
+SHELL_BUDGET = 6   # nb max de coquilles WAF acceptees par run avant d'arreter tot
+DAY_COMPLETE = 90  # un jour avec >= 90 points (sur 96) n'est plus re-fetch
 
 
 def http_get(url, retries=5):
     """GET HTML en navigation simple (requests si dispo, sinon urllib), retry 429/5xx,
-    cloudscraper en secours sur 403/503."""
+    cloudscraper en secours sur 403/503. Jamais de cookie de session reutilise."""
     try:
         import requests
     except ImportError:
@@ -115,8 +113,8 @@ def http_get(url, retries=5):
         if code in (200, 202):
             return code, text, hdrs
         if code == 429 or code >= 500:
-            wait = min(60, int(hdrs.get("Retry-After") or 15))
-            print("HTTP %s sur %s, retry dans %ss" % (code, url[:90], wait), file=sys.stderr)
+            wait = min(60, int(hdrs.get("Retry-After") or 15)) + random.uniform(0, 3)
+            print("HTTP %s sur %s, retry dans %.0fs" % (code, url[:90], wait), file=sys.stderr)
             time.sleep(wait)
             continue
         if code in (403, 503) and cloudscraper is not None:
@@ -224,8 +222,10 @@ def parse_epex_page(html, day, product=15):
 
 def fetch_id_epex(old_id):
     """Scrape les Market Results EPEX (Continuous FR product=15, fallback IDA1/2/3) sur
-    ID_SCRAPE_DAYS jours glissants, fusionne avec l'historique, retourne la liste fusionnee.
-    Les jours deja complets (>= 90 points) ne sont pas re-fetched (limite anti rate-limit EPEX/WAF)."""
+    ID_SCRAPE_DAYS jours glissants, fusionne avec l'historique (dedup par timestamp).
+    Optimise pour rester sous le rate-limit/WAF d'EPEX : jours complets skippes, une seule
+    requete suffit en regime permanent (Continuous du jour), budget de coquilles WAF cappe,
+    pauses avec jitter entre les requetes."""
     st = {"source": "epexspot.com market-results FR product=15 (Continuous M7, fallback IDA1/2/3)", "days": ID_SCRAPE_DAYS}
     pts = {}
     for t, p in (old_id or []):
@@ -241,54 +241,67 @@ def fetch_id_epex(old_id):
     for k in range(ID_SCRAPE_DAYS):
         day = (end - timedelta(days=k)).isoformat()
         have = day_counts.get(day, 0)
-        if have >= 90:
+        if have >= DAY_COMPLETE:
             per_day[day] = "deja complet (%d pts)" % have
             skipped.append(day)
             continue
-        n = 0
+        covered = 0
         err = None
+        terminal = False
         for url, kind in epex_urls(day):
-            got = None
+            if st.get("shell", 0) >= SHELL_BUDGET:
+                err = err or "budget WAF atteint, run arrete tot"
+                break
+            parsed = None
             for attempt in range(4):
+                if st.get("shell", 0) >= SHELL_BUDGET:
+                    err = "budget WAF atteint"
+                    break
                 try:
                     code, html, hdrs = http_get(url)
                 except Exception as e:
                     err = "HTTP %s (%s)" % (getattr(e, "code", "?"), kind)
-                    time.sleep(8)
+                    time.sleep(8 + random.uniform(0, 3))
                     continue
                 if "cf-mitigated" in hdrs or "Just a moment" in html[:3000]:
                     err = "cloudflare"
                     st["cloudflare"] = True
                     break
-                if "js-table-values" not in html and "js-table-times" not in html and "no-data" not in html:
+                if "no-data" in html and "js-table-values" not in html and "js-table-times" not in html:
+                    parsed = []  # page "no data" officielle : on arrete la journee la-dessus
+                    err = None
+                    terminal = True
+                    break
+                if "js-table-values" not in html and "js-table-times" not in html:
                     err = "shell/throttle"
                     st["shell"] = st.get("shell", 0) + 1
                     if "sample_html" not in st:
                         st["sample_html"] = html[:300]
-                    time.sleep(10)
+                    time.sleep(10 + random.uniform(0, 4))
                     continue
                 pts_day, why = parse_epex_page(html, day, 15)
                 if pts_day is None:
                     err = why
                     time.sleep(3)
                     continue
-                got = 0
-                for ts, price in pts_day:
+                parsed = pts_day
+                err = None
+                break
+            if parsed is not None:
+                for ts, price in parsed:
                     if ts not in pts:
                         pts[ts] = price
                         added += 1
-                        got += 1
-                err = None
-                break
-            if got is not None:
                 if kind.startswith("cont"):
-                    n = got
-                elif n == 0:
-                    n = got
-                if n > 0 and kind.startswith("cont"):
-                    break
-            time.sleep(5)
-        per_day[day] = n if n > 0 else (err if err else 0)
+                    covered = len(parsed)
+                elif covered == 0:
+                    covered = len(parsed)
+                if covered > 0 and kind.startswith("cont"):
+                    break  # Continuous a couvert le jour, pas besoin des IDA
+            if terminal:
+                break
+            time.sleep(5 + random.uniform(0, 3))
+        per_day[day] = covered if covered > 0 else (err if err else 0)
     out = [[t, pts[t]] for t in sorted(pts)]
     st.update(ok=True, points=len(out), added=added, per_day=per_day, skipped=skipped)
     write_status(st)
@@ -327,12 +340,7 @@ def main():
         print(f"ID epex KO, on garde l'ancien bloc: {e}", file=sys.stderr)
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     with open(OUT, "w", encoding="utf-8") as f:
-        json.dump({
-            "zone": "FR",
-            "generated_at": datetime.now(PARIS).isoformat(),
-            "da": da,
-            "id": id_,
-        }, f)
+        json.dump({"zone": "FR", "generated_at": datetime.now(PARIS).isoformat(), "da": da, "id": id_}, f)
     print(f"OK: {len(da)} pts DA, {len(id_)} pts ID -> {OUT} (genere le {datetime.now(PARIS).isoformat()})")
 
 

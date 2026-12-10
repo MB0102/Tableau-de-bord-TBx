@@ -26,9 +26,6 @@ jobs:
           python -m pip install --quiet requests cloudscraper beautifulsoup4 lxml
           python scripts/fetch_tb.py
         env:
-          RTE_CLIENT_ID: ${{ secrets.RTE_CLIENT_ID }}
-          RTE_CLIENT_SECRET: ${{ secrets.RTE_CLIENT_SECRET }}
-          RTE_ID_RESOURCE: ${{ secrets.RTE_ID_RESOURCE }}
           ID_SCRAPE_DAYS: ${{ github.event.inputs.backfill_days || '3' }}
       - uses: stefanzweifel/git-auto-commit-action@v5
         with:
