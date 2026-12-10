@@ -370,9 +370,11 @@ function renderProfile(dDA) {
   if (hID) for (let i = 23; i >= 0; i--) if (hID.has(i)) { li = i; break; }
   if (li >= 0) { idEndV = hID.get(li)[0] / hID.get(li)[1]; idLy = y(idEndV); }
   if (idLy != null && Math.abs(daLy - idLy) < 14) {  // anti-superposition des étiquettes de fin de courbe
-    const mid = (daLy + idLy) / 2, lo = top + 10, hi = H - bot - 4;
-    daLy = Math.max(lo, Math.min(mid - 7, hi));
-    idLy = Math.max(lo, Math.min(mid + 7, hi));
+    const lo = top + 10, hi = H - bot - 4;
+    let a = (daLy + idLy) / 2 - 7, b = (daLy + idLy) / 2 + 7;
+    if (a < lo) { a = lo; b = lo + 14; }
+    if (b > hi) { b = hi; a = hi - 14; }
+    daLy = a; idLy = b;
   }
   out += el("text", { x: left + plotW + 8, y: (daLy + 4).toFixed(1), "font-size": 11.5, fill: INK }, "DA " + fr1(endV));
   if (hID) {
