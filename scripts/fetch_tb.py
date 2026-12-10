@@ -171,6 +171,15 @@ def parse_epex_page(html, day, product=15):
     if not rows:
         return None, "no_rows"
     ncols = len(rows[0].find_all("td"))
+    # Colonne retenue : "Price (€/MWh)" (enchères IDA) si present ; sur les pages Continuous M7,
+    # EPEX nomme la colonne "Weight Avg. (€/MWh)" (moyenne ponderee des transactions du créneau),
+    # puis eventuellement "Last" (dernier cours). Ordre : price > weight avg > last.
+    def pick(texts):
+        for key in ("price", "weight avg", "weighted avg", " avg", "last"):
+            for i, t in enumerate(texts):
+                if key in t.lower():
+                    return i
+        return None
     price_idx = None
     thead = table.find("thead")
     if thead:
@@ -178,7 +187,7 @@ def parse_epex_page(html, day, product=15):
         for tr in thead.find_all("tr"):
             ths = tr.find_all("th")
             texts = [" ".join(th.get_text(" ", strip=True).split()) for th in ths]
-            pi = next((i for i, t in enumerate(texts) if "price" in t.lower()), None)
+            pi = pick(texts)
             if pi is not None:
                 if len(ths) == ncols:
                     price_idx = pi
@@ -226,7 +235,7 @@ def fetch_id_epex(old_id):
     Optimise pour rester sous le rate-limit/WAF d'EPEX : jours complets skippes, une seule
     requete suffit en regime permanent (Continuous du jour), budget de coquilles WAF cappe,
     pauses avec jitter entre les requetes."""
-    st = {"source": "epexspot.com market-results FR product=15 (Continuous M7, fallback IDA1/2/3)", "days": ID_SCRAPE_DAYS}
+    st = {"source": "epexspot.com market-results FR product=15 (Continuous M7 = Weight Avg. (€/MWh), fallback IDA1/2/3 = Price (€/MWh))", "days": ID_SCRAPE_DAYS}
     pts = {}
     for t, p in (old_id or []):
         pts[int(t)] = float(p)
@@ -248,6 +257,7 @@ def fetch_id_epex(old_id):
         covered = 0
         err = None
         terminal = False
+        used_kind = None
         for url, kind in epex_urls(day):
             if st.get("shell", 0) >= SHELL_BUDGET:
                 err = err or "budget WAF atteint, run arrete tot"
@@ -288,6 +298,7 @@ def fetch_id_epex(old_id):
                 err = None
                 break
             if parsed is not None:
+                used_kind = kind
                 for ts, price in parsed:
                     if ts not in pts:
                         pts[ts] = price
@@ -301,7 +312,7 @@ def fetch_id_epex(old_id):
             if terminal:
                 break
             time.sleep(5 + random.uniform(0, 3))
-        per_day[day] = covered if covered > 0 else (err if err else 0)
+        per_day[day] = (used_kind + ":" + str(covered)) if covered > 0 else (err if err else 0)
     out = [[t, pts[t]] for t in sorted(pts)]
     st.update(ok=True, points=len(out), added=added, per_day=per_day, skipped=skipped)
     write_status(st)
