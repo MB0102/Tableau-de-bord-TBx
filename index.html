@@ -179,7 +179,16 @@ function fetchDA(start, end) {
 }
 
 /* ============ CALCUL TB ============ */
-function bucket(points, stepMin) {           /* day -> Map(slot -> [sum, count]) */
+var bucketMemo = new WeakMap();
+function bucket(points, stepMin) {           /* day -> Map(slot -> [sum, count]), mémoïsé par tableau de points */
+  if (!points.length) return new Map();
+  var per = bucketMemo.get(points);
+  if (!per) { per = new Map(); bucketMemo.set(points, per); }
+  var days = per.get(stepMin);
+  if (!days) { days = computeBucket(points, stepMin); per.set(stepMin, days); }
+  return days;
+}
+function computeBucket(points, stepMin) {
   var days = new Map();
   for (var i = 0; i < points.length; i++) {
     var pt = points[i];
@@ -192,7 +201,16 @@ function bucket(points, stepMin) {           /* day -> Map(slot -> [sum, count])
   }
   return days;
 }
+var dailyTBMemo = new WeakMap();
 function dailyTB(points, stepMin) {
+  if (!points.length) return [];
+  var per = dailyTBMemo.get(points);
+  if (!per) { per = new Map(); dailyTBMemo.set(points, per); }
+  var out = per.get(stepMin);
+  if (!out) { out = computeDailyTB(points, stepMin); per.set(stepMin, out); }
+  return out;
+}
+function computeDailyTB(points, stepMin) {
   var out = [];
   var days = bucket(points, stepMin);
   var keys = Array.from(days.keys()).sort();
@@ -389,6 +407,7 @@ function renderCompare(dDA, dID) {
 function render() {
   var step = +$("gran").value;
   var dDA = applyRange(dailyTB(state.da, step)), dID = applyRange(dailyTB(state.id, step));
+  if (dDA.length) { var dv = $("dayPick").value; if (dv && (dv < dDA[0].day || dv > dDA[dDA.length - 1].day)) $("dayPick").value = dDA[dDA.length - 1].day; }
   renderKpis(dDA, dID);
   renderCompare(dDA, dID);
   renderDaily(dDA, dID);
