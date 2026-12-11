@@ -1,4 +1,3 @@
-<!DOCTYPE html>
 <html lang="fr">
 <head>
 <meta charset="UTF-8" />
@@ -65,6 +64,7 @@
       <option value="30" selected>30 jours</option>
       <option value="90">90 jours</option>
       <option value="365">1 an</option>
+      <option value="0">tout</option>
     </select>
   </label>
   <label>Granularite du benchmark
@@ -146,7 +146,7 @@ var store = {
 
 /* ============ SOURCES ============ */
 function rangeDays() {
-  var n = +$("range").value, now = new Date();
+  var n = +$("range").value || 30, now = new Date(); // "tout" = 0 -> fenetre live de 30 j suffit
   return { start: fmtD.format(new Date(now - (n - 1) * 864e5)), end: fmtD.format(new Date(now + 864e5)) };
 }
 function fetchWithTimeout(url, ms) {
@@ -353,21 +353,27 @@ function renderProfile(dDA) {
 function renderTable(dDA, dID) {
   var byId = new Map(dID.map(function (d) { return [d.day, d]; }));
   var tb = $("tbl").querySelector("tbody"); tb.innerHTML = "";
-  var rows = dDA.slice().reverse();
+  var rows = dDA.slice().reverse(), shown = rows.slice(0, 500); // table plafonnee a 500 lignes
   var maxTB2 = -Infinity, maxDay = null;
   for (var i0 = 0; i0 < dDA.length; i0++) if (dDA[i0].tb2 > maxTB2) { maxTB2 = dDA[i0].tb2; maxDay = dDA[i0].day; }
-  for (var i = 0; i < rows.length; i++) {
-    var d = rows[i], x = byId.get(d.day);
+  for (var i = 0; i < shown.length; i++) {
+    var d = shown[i], x = byId.get(d.day);
     var tr = document.createElement("tr");
     tr.innerHTML = "<td>" + d.day + "</td><td>" + d.tb1.toFixed(1) + "</td><td>" + d.tb2.toFixed(1) + (d.day === maxDay ? ' <span style="font-size:10px;color:#8b94a3">max</span>' : "") + "</td><td>" +
       (x ? x.tb1.toFixed(1) : "n/a") + "</td><td>" + (x ? x.tb2.toFixed(1) : "n/a") + "</td><td>" +
       (x ? (x.tb2 / d.tb2).toFixed(2) + "x" : "n/a") + "</td>";
     tb.appendChild(tr);
   }
+  if (rows.length > shown.length) {
+    var tr2 = document.createElement("tr");
+    tr2.innerHTML = '<td colspan="6" style="color:#8b94a3;font-size:12px">… ' + (rows.length - shown.length) + ' jours antérieurs non affichés ici (bouton « Exporter CSV » pour tout avoir)</td>';
+    tb.appendChild(tr2);
+  }
 }
 function applyRange(arr) {
   if (!arr.length) return arr;
   var n = +$("range").value;
+  if (!n) return arr; // "tout" : aucune limite
   var cut = new Date(arr[arr.length - 1].day + "T00:00:00Z");
   cut.setUTCDate(cut.getUTCDate() - (n - 1));
   var cutDay = cut.toISOString().slice(0, 10);

@@ -1,4 +1,3 @@
-<!DOCTYPE html>
 <html lang="fr">
 <head>
 <meta charset="UTF-8" />
@@ -63,7 +62,7 @@
     <span class="badge" id="bDA">DA : …</span> <span class="badge" id="bID">ID : …</span></p>
 
   <p class="controls">
-    période <select id="range"><option value="7">7 j</option><option value="30" selected>30 j</option><option value="90">90 j</option><option value="365">1 an</option></select>
+    période <select id="range"><option value="7">7 j</option><option value="30" selected>30 j</option><option value="90">90 j</option><option value="365">1 an</option><option value="0">tout</option></select>
     · granularité <select id="gran"><option value="60" selected>horaire</option><option value="15">15 min</option></select>
     · jour <input type="date" id="dayPick" />
     · <button id="refresh">actualiser</button> · <button id="csvBtn">exporter CSV</button>
@@ -144,7 +143,7 @@ window.addEventListener("unhandledrejection", e => diagPush("requête échouée 
 
 /* ============ SOURCES ============ */
 function rangeDays() {
-  const n = +$("range").value, now = new Date();
+  const n = +$("range").value || 30, now = new Date(); // "tout" = 0 -> fenetre live de 30 j suffit
   return { start: fmtD.format(new Date(now - (n - 1) * 864e5)), end: fmtD.format(new Date(now + 864e5)) };
 }
 async function fetchDA(start, end) {
@@ -440,12 +439,18 @@ function renderTable(dDA, dID) {
       (x ? fr2(x.tb2 / d.tb2) + "×" : "n/a") + "</td>";
     tb.appendChild(tr);
   }
+  if (rows.length > shown.length) {
+    const tr = document.createElement("tr");
+    tr.innerHTML = '<td colspan="6" style="color:#666;font-size:12px">… ' + (rows.length - shown.length) + ' jours antérieurs non affichés ici (bouton « exporter CSV » pour tout avoir)</td>';
+    tb.appendChild(tr);
+  }
 }
 
 function applyRange(arr) {
   //Filtre la fenêtre affichée selon le sélecteur de période (7/30/90/365 j), ancrée sur le dernier jour de données.//
   if (!arr.length) return arr;
   const n = +$("range").value;
+  if (!n) return arr; // "tout" : aucune limite
   const last = arr[arr.length - 1].day;
   const cut = new Date(last + "T00:00:00Z");
   cut.setUTCDate(cut.getUTCDate() - (n - 1));
