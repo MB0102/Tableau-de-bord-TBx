@@ -1,4 +1,3 @@
-<html lang="fr">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -430,7 +429,8 @@ function renderTable(dDA, dID) {
   for (const d of dDA) if (d.tb2 > maxTB2) { maxTB2 = d.tb2; maxDay = d.day; }
   const tb = $("tbl").querySelector("tbody");
   tb.innerHTML = "";
-  for (const d of dDA.slice().reverse()) {
+  const rows = dDA.slice().reverse(), shown = rows.slice(0, 500); // table plafonnee a 500 lignes
+  for (const d of shown) {
     const x = byId.get(d.day);
     const tr = document.createElement("tr");
     tr.innerHTML = "<td>" + d.day + "</td><td>" + fr1(d.tb1) + "</td><td>" + fr1(d.tb2) +
