@@ -1,4 +1,3 @@
-import json
 import os
 import random
 import re
@@ -6,7 +5,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 try:
     from zoneinfo import ZoneInfo
@@ -14,7 +13,9 @@ try:
 except Exception:  # fallback si zoneinfo indisponible
     PARIS = timezone(timedelta(hours=1))
 
-DAYS = int(os.getenv("HISTORY_DAYS", "400"))
+DA_RECENT_DAYS = int(os.getenv("DA_RECENT_DAYS", "400"))          # fenetre recente re-telechargee a chaque run (revisions de prix)
+DA_BACKFILL_START = os.getenv("DA_BACKFILL_START", "2015-01-01")  # borne arriere visee par le backfill progressif
+DA_BACKFILL_CHUNK = int(os.getenv("DA_BACKFILL_CHUNK_DAYS", "366")) # ~1 an de backfill par run
 OUT = os.getenv("OUT", "data/tb_fr.json")
 STATUS_OUT = os.getenv("STATUS_OUT", "data/source_status.json")
 EC = "https://api.energy-charts.info/price?bzn=FR&start={s}&end={e}"
@@ -66,12 +67,35 @@ def http_json(url, retries=5):
     raise RuntimeError(f"echec apres {retries} tentatives: {url[:80]} (derniere erreur: {last})")
 
 
-def fetch_da():
-    """Day-ahead FR sur DAYS jours via energy-charts (remplace tout le bloc a chaque run)."""
-    end = datetime.now(PARIS).date() + timedelta(days=1)
-    start = end - timedelta(days=DAYS)
+def fetch_da_range(start, end):
     j = http_json(EC.format(s=start.isoformat(), e=end.isoformat()))
     return [[t, p] for t, p in zip(j["unix_seconds"], j["price"]) if p is not None]
+
+
+def fetch_da(old_da, backfill_to):
+    """Day-ahead FR via energy-charts, en fusion SANS plafond (fin de la troncature a 400 j) :
+    - re-telecharge la fenetre recente (revisions de prix) ;
+    - backfill progressif : un chunk d'environ 1 an par run en remontant vers DA_BACKFILL_START.
+    Retourne (points tries, nouveau curseur backfill_to)."""
+    end = datetime.now(PARIS).date() + timedelta(days=1)
+    da = {t: p for t, p in old_da}
+    for t, p in fetch_da_range(end - timedelta(days=DA_RECENT_DAYS), end):
+        da[t] = p
+    new_bf = backfill_to
+    if old_da and DA_BACKFILL_START:
+        oldest = datetime.fromtimestamp(min(da), timezone.utc).date()
+        floor = date.fromisoformat(DA_BACKFILL_START)
+        cursor = date.fromisoformat(backfill_to) if backfill_to else oldest
+        chunk_end = min(cursor, oldest)
+        chunk_start = max(chunk_end - timedelta(days=DA_BACKFILL_CHUNK), floor)
+        if chunk_start < chunk_end:
+            time.sleep(3)  # limite ~2 req/min cote energy-charts
+            chunk = fetch_da_range(chunk_start, chunk_end)
+            for t, p in chunk:
+                da[t] = p
+            print(f"DA backfill : chunk {chunk_start} -> {chunk_end} ({len(chunk)} pts)")
+        new_bf = chunk_start.isoformat()
+    return [[t, da[t]] for t in sorted(da)], new_bf
 
 
 EPEX_MR = "https://www.epexspot.com/en/market-results"
@@ -324,19 +348,19 @@ def read_old():
         try:
             with open(OUT, encoding="utf-8") as f:
                 old = json.load(f)
-            return old.get("da") or [], old.get("id") or []
+            return old.get("da") or [], old.get("id") or [], old.get("da_backfill_to")
         except Exception as e:
             print(f"lecture de l'ancien {OUT} impossible ({e}), on repart de zero", file=sys.stderr)
-    return [], []
+    return [], [], None
 
 
 def main():
-    old_da, old_id = read_old()
-    da, id_ = old_da, old_id
+    old_da, old_id, old_bf = read_old()
+    da, id_, bf = old_da, old_id, old_bf
     try:
-        new_da = fetch_da()
+        new_da, new_bf = fetch_da(old_da, old_bf)
         if new_da:
-            da = new_da
+            da, bf = new_da, new_bf
         else:
             print("DA: reponse vide, on garde l'ancien bloc", file=sys.stderr)
     except Exception as e:
@@ -351,8 +375,8 @@ def main():
         print(f"ID epex KO, on garde l'ancien bloc: {e}", file=sys.stderr)
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     with open(OUT, "w", encoding="utf-8") as f:
-        json.dump({"zone": "FR", "generated_at": datetime.now(PARIS).isoformat(), "da": da, "id": id_}, f)
-    print(f"OK: {len(da)} pts DA, {len(id_)} pts ID -> {OUT} (genere le {datetime.now(PARIS).isoformat()})")
+        json.dump({"zone": "FR", "generated_at": datetime.now(PARIS).isoformat(), "da": da, "id": id_, "da_backfill_to": bf}, f)
+    print(f"OK: {len(da)} pts DA (backfill_to={bf}), {len(id_)} pts ID -> {OUT} (genere le {datetime.now(PARIS).isoformat()})")
 
 
 if __name__ == "__main__":
