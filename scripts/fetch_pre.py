@@ -259,16 +259,20 @@ def fetch_range(start_utc, end_utc):
         else:
             q["securityToken"] = ENTSOE_TOKEN
             url = API + "?" + urllib.parse.urlencode(q)
+        tag = ",".join(extra.keys()) + ("|header" if hdrs else "|query")
         try:
             data = maybe_unzip(http_get(url, extra_headers=hdrs or None))
             parsed = parse_a85(data)
             parsed["domain"] = extra.get("controlArea_Domain") or extra.get("biddingZone_Domain") or extra.get("in_Domain")
             if parsed["pre"]:
+                print(f"PRE variante {tag} : OK, {len(parsed['pre'])} pts", file=sys.stderr)
                 return parsed
             empty = parsed
+            print(f"PRE variante {tag} : 200 mais 0 point (series={parsed['series']})", file=sys.stderr)
         except Exception as e:
             last_err = e
             msg = str(e)
+            print(f"PRE variante {tag} : {msg[:300]}", file=sys.stderr)
             if "HTTP 400" in msg or "HTTP 401" in msg or "HTTP 403" in msg:
                 continue  # variante suivante (mauvaise combinaison de parametres ou token)
             raise
