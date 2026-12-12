@@ -149,6 +149,39 @@ def test_no_empty_overwrite():
     print("ok no-empty-overwrite (fetch vide -> ancien conserve)")
 
 
+def test_fetch_range_variantes():
+    # 1er appel (controlArea sans processType) -> HTTP 400 ; variante suivante (avec A16) -> donnees
+    from datetime import datetime, timezone as tz
+    calls = []
+    orig = fp.http_get
+
+    def fake(url, retries=5):
+        calls.append(url)
+        if len(calls) == 1:
+            raise RuntimeError("HTTP 400 sur https://web-api.tp.entsoe.eu/api (ack: Invalid combination of parameters)")
+        return ECHANTILLON_451_6.encode()
+
+    fp.http_get = fake
+    try:
+        r = fp.fetch_range(datetime(2025, 1, 1, tzinfo=tz.utc), datetime(2025, 1, 2, tzinfo=tz.utc))
+    finally:
+        fp.http_get = orig
+    assert len(r["pre"]) == 4 and len(calls) == 2, (r, calls)
+    assert "processType" not in calls[0] and "processType=A16" in calls[1], calls
+    assert "controlArea_Domain" in calls[0], calls[0]
+    print("ok fetch_range : variante processType=A16 repliquee apres HTTP 400")
+
+
+def test_ack_reason_et_scrub():
+    assert "No matching data found" in fp.ack_reason("<Reason><code>999</code><text>No matching data found</text></Reason>")
+    fp.ENTSOE_TOKEN = "SECRET123"
+    try:
+        assert "SECRET123" not in fp.scrub("https://x?securityToken=SECRET123&documentType=A85")
+    finally:
+        fp.ENTSOE_TOKEN = ""
+    print("ok ack_reason + scrub (le token n'est jamais logue)")
+
+
 def main():
     test_parse_451_6_15min()
     test_parse_gl_30min()
@@ -157,6 +190,8 @@ def main():
     test_duration_utc()
     test_merge_backfill_sans_perte()
     test_no_empty_overwrite()
+    test_fetch_range_variantes()
+    test_ack_reason_et_scrub()
     print("TOUS LES TESTS PASSENT")
 
 
