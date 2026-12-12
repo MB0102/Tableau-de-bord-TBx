@@ -43,4 +43,5 @@ jobs:
         with:
           file_pattern: data/*.json
           commit_message: "chore(data): maj TB1/TB2 France (DA + intraday) + PRE (ENTSO-E A85)"
-          token: ${{ steps.app-token.outputs.token || github.token }}
+        env:
+          GITHUB_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
