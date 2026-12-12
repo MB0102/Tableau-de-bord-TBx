@@ -176,7 +176,7 @@ def test_eic_ascii():
     # Les EIC ENTSO-E font 16 caracteres ASCII : un tiret em-dash (——) provoque un HTTP 400
     for code in (fp.CONTROL_AREA, fp.BIDDING_ZONE):
         assert len(code) == 16 and code.isascii() and "—" not in code, code
-    assert fp.CONTROL_AREA == "10YFR-RTE------W" and fp.BIDDING_ZONE == "10YFR-RTE------C"
+    assert fp.CONTROL_AREA == "10YFR-RTE------C" and fp.BIDDING_ZONE == "10YFR-RTE------C"  # FR : le meme code EIC couvre BZ/CA et la requete A85
     print("ok codes EIC ASCII 16 caracteres (control area + bidding zone)")
 
 
