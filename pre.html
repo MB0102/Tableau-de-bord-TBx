@@ -1,0 +1,493 @@
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="icon" type="image/svg+xml" href="favicon.svg" />
+<title>PRE France (prix de règlement des écarts) : RTE / ENTSO-E</title>
+<style>
+  :root { --ink:#111; --mut:#666; --accent:#1f6fb2; --paper:#fff; --up:#1a7f37; --down:#b42318; }
+  * { box-sizing:border-box; }
+  html { background:var(--paper); }
+  body { margin:0; color:var(--ink); background:var(--paper);
+         font:16px/1.45 Georgia, "Iowan Old Style", "Times New Roman", serif; }
+  main { max-width:980px; margin:0 auto; padding:28px 28px 44px; }
+  h1 { font-size:24px; font-weight:normal; margin:0 0 4px; }
+  .lede { color:var(--mut); font-size:14px; margin:0 0 14px; }
+  .lede a { color:var(--accent); text-decoration:none; border-bottom:1px solid #c9dcf0; }
+  .badge { font-size:12px; color:var(--mut); }
+  .badge.ok { color:var(--up); } .badge.warn { color:#9a6700; }
+  h2 { font-size:12.5px; font-weight:normal; text-transform:uppercase; letter-spacing:.12em;
+       color:var(--mut); margin:30px 0 8px; padding-bottom:4px; border-bottom:1px solid var(--ink); }
+  .controls { font-size:13.5px; color:var(--mut); margin:0 0 10px; }
+  .controls select, .controls input { font:inherit; font-size:13.5px; color:var(--ink); background:transparent;
+       border:none; border-bottom:1px solid #bbb; padding:0 2px; border-radius:0; }
+  .controls button { font:inherit; font-size:13.5px; background:none; border:none; border-bottom:1px solid var(--ink);
+       cursor:pointer; padding:0 2px; color:var(--ink); }
+  .note { font-size:12.5px; color:var(--mut); margin-top:6px; }
+  .note a { color:var(--accent); text-decoration:none; border-bottom:1px solid #c9dcf0; }
+  .warnline { color:#9a6700; }
+  svg { display:block; width:100%; height:auto; }
+  table { border-collapse:collapse; width:100%; font-size:13.5px; font-variant-numeric:tabular-nums;
+          margin-top:6px; border-top:2px solid var(--ink); }
+  caption { caption-side:top; text-align:left; font-size:12.5px; color:var(--mut); padding-bottom:6px; }
+  th { font-weight:normal; text-transform:uppercase; letter-spacing:.08em; font-size:10.5px; color:var(--mut);
+       text-align:right; padding:4px 8px; border-bottom:1px solid var(--ink); }
+  th:first-child, td:first-child { text-align:left; }
+  td { text-align:right; padding:3px 8px; }
+  tbody tr:last-child td { border-bottom:2px solid var(--ink); }
+  .scroll { max-height:380px; overflow:auto; }
+  .diag { font-size:12.5px; color:var(--mut); margin-top:22px; }
+  .diag summary { cursor:pointer; color:var(--ink); }
+  .diag li { margin:2px 0; }
+  footer { margin-top:30px; font-size:12.5px; color:var(--mut); border-top:1px solid #e8e8e8; padding-top:10px; }
+  footer a { color:var(--accent); text-decoration:none; border-bottom:1px solid #c9dcf0; }
+  code { font-size:12px; }
+  @media print {
+    .controls, .diag { display:none; }
+    .scroll { max-height:none; overflow:visible; }
+    main { max-width:none; padding:0; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>PRE — prix de règlement des écarts, France</h1>
+  <p class="lede">ISP 15 min (96 valeurs/jour depuis le 01/01/2025, 30 min avant), publié par RTE, collecté via
+    ENTSO-E Transparency Platform (documentType A85, item 17.1.G, CC BY 4.0).
+    · <a href="index.html">TB1/TB2 classique</a> · <a href="tufte.html">TB1/TB2 Tufte</a> ·
+    <span class="badge" id="bPre">PRE : …</span> <span class="badge" id="bDA">DA : …</span></p>
+
+  <p class="controls">
+    période <select id="range"><option value="30" selected>30 j</option><option value="90">90 j</option><option value="365">1 an</option><option value="0">tout</option></select>
+    · granularité <select id="gran"><option value="15" selected>15 min</option><option value="60">horaire (moyenne)</option></select>
+    · <button id="refresh">actualiser</button> · <button id="csvBtn">exporter CSV (tout l'historique)</button>
+  </p>
+  <p class="note" id="fresh"></p>
+  <p class="note warnline" id="warn"></p>
+  <p id="ledeStats" class="note"></p>
+
+  <h2>PRE (€/MWh) au pas de marché</h2>
+  <svg id="cPre" viewBox="0 0 980 260" role="img" aria-label="Courbe du prix de règlement des écarts"></svg>
+  <p class="note" id="preNote">Noir = PRE ; vert = composante hausse, rouge = composante baisse (si publiées). Le point max de la période est annoté. Affichage Europe/Paris.</p>
+
+  <h2>PRE vs prix spot day-ahead (réutilisé depuis data/tb_fr.json)</h2>
+  <svg id="cVs" viewBox="0 0 980 380" role="img" aria-label="PRE superposé au spot day-ahead, et spread PRE moins spot"></svg>
+  <p class="note" id="vsNote">Haut : PRE (noir) et spot DA 15 min (bleu). Bas : spread PRE − spot (€/MWh). Le spot DA n'est pas re-téléchargé ici : il provient du bloc <code>da</code> de <code>data/tb_fr.json</code>.</p>
+
+  <h2>Coefficient k et solde du CAE (mensuel, si disponibles)</h2>
+  <svg id="cCae" viewBox="0 0 980 200" role="img" aria-label="Coefficient k et solde du compte ajustement-écart, mensuels"></svg>
+  <p class="note" id="caeNote"></p>
+
+  <h2>Statistiques journalières</h2>
+  <div class="scroll">
+  <table id="tbl">
+    <caption>Par jour calendaire Europe/Paris, tri antichronologique, plafonné à 500 lignes (le CSV exporte tout). « nég. » = nombre de valeurs PRE &lt; 0.</caption>
+    <thead><tr><th>Date</th><th>PRE min</th><th>PRE max</th><th>PRE moy</th><th>nég.</th><th>spot DA moy</th><th>spread moy</th></tr></thead>
+    <tbody></tbody>
+  </table>
+  </div>
+
+  <details class="diag">
+    <summary>Diagnostic des sources</summary>
+    <ul id="diagList"></ul>
+  </details>
+
+  <footer>
+    Sources : <code>data/pre_fr.json</code> (PRE France, ENTSO-E Transparency Platform A85/17.1.G, licence <a href="https://transparency.entsoe.eu/content/static_content/Static%20content/web%20api/How_to_get_security_token_before_you_can_use_the_API.pdf">CC BY 4.0</a> — attribution ENTSO-E) produit par le workflow GitHub Actions (<code>scripts/fetch_pre.py</code>) ;
+    prix spot DA 15 min réutilisé depuis <code>data/tb_fr.json</code> (bloc <code>da</code>, EPEX SPOT / energy-charts, usage interne). Page 100% statique, zéro CDN, calculs côté client, aucun traceur.
+  </footer>
+</main>
+
+<script>
+"use strict";
+/* ============ CONFIG ============ */
+const CONFIG = { zone: "FR", tz: "Europe/Paris", preJson: "data/pre_fr.json", tbJson: "data/tb_fr.json", statusJson: "data/source_status.json" };
+const INK = "#111111", ACCENT = "#1f6fb2", UP = "#1a7f37", DOWN = "#b42318", GRAY = "#8c8c8c";
+const $ = id => document.getElementById(id);
+const state = { pre: [], up: [], down: [], da: [], cae: { k: [], solde: [] } };
+
+const fmtPHM = new Intl.DateTimeFormat("en-CA", { timeZone: CONFIG.tz, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+const fmtD = new Intl.DateTimeFormat("en-CA", { timeZone: CONFIG.tz, year: "numeric", month: "2-digit", day: "2-digit" });
+function dayHour(ts) {
+  const p = {};
+  for (const x of fmtPHM.formatToParts(ts * 1000)) p[x.type] = x.value;
+  return { day: p.year + "-" + p.month + "-" + p.day, hour: +p.hour, minute: +p.minute };
+}
+const fr1 = n => n.toLocaleString("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const fr2 = n => n.toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const fr0 = n => n.toLocaleString("fr-FR", { maximumFractionDigits: 0 });
+function fetchWithTimeout(url, ms) {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), ms);
+  return fetch(url, { signal: ctl.signal, cache: "no-store" }).finally(() => clearTimeout(t));
+}
+const errText = e => (e && e.name === "AbortError") ? "timeout" : (e && e.message) || String(e);
+function diagPush(msg) {
+  const ul = $("diagList");
+  if (ul) ul.innerHTML += "<li>" + msg + "</li>";
+}
+window.addEventListener("error", e => diagPush("erreur JS : " + e.message));
+window.addEventListener("unhandledrejection", e => diagPush("requête échouée : " + errText(e.reason)));
+
+/* ============ OUTILS ============ */
+function niceTicks(min, max, k) {
+  if (min === max) { min -= 1; max += 1; }
+  const span = max - min, step0 = span / k;
+  const mag = Math.pow(10, Math.floor(Math.log10(step0)));
+  const norm = step0 / mag;
+  const step = (norm >= 5 ? 10 : norm >= 2 ? 5 : norm >= 1 ? 2 : 1) * mag;
+  const out = [];
+  for (let v = Math.ceil(min / step) * step; v <= max + 1e-9; v += step) out.push(v);
+  return out;
+}
+const uniq = arr => [...new Set(arr.map(v => +v.toFixed(6)))];
+function el(tag, attrs, text) {
+  let s = "<" + tag;
+  for (const k in attrs) s += " " + k + '="' + attrs[k] + '"';
+  s += ">";
+  if (text != null) s += text;
+  return s + "</" + tag + ">";
+}
+function linePath(arr, x, y, color, width) {
+  let d = "", pen = false;
+  arr.forEach((v, i) => {
+    if (v == null) { pen = false; return; }
+    d += (pen ? "L" : "M") + x(i).toFixed(1) + " " + y(v).toFixed(1) + " ";
+    pen = true;
+  });
+  if (!d) return "";
+  return el("path", { d: d.trim(), fill: "none", stroke: color, "stroke-width": (width || 1.5), "stroke-linejoin": "round", "stroke-linecap": "round" });
+}
+/* Filtre la fenêtre affichée selon le sélecteur, ancrée sur le dernier jour de données PRE. */
+function applyRangePts(pts) {
+  if (!pts.length) return pts;
+  const n = +$("range").value;
+  if (!n) return pts; // "tout"
+  const last = dayHour(pts[pts.length - 1][0]).day;
+  const cut = new Date(last + "T00:00:00Z");
+  cut.setUTCDate(cut.getUTCDate() - (n - 1));
+  const cutTs = Math.floor(cut.getTime() / 1000);
+  return pts.filter(p => p[0] >= cutTs);
+}
+/* Agrégation affichée : 15 min brut (décimé si trop de points), ou moyenne horaire. */
+function aggregate(pts) {
+  const step = +$("gran").value;
+  if (step === 15) {
+    if (pts.length <= 6000) return pts;
+    const stride = Math.ceil(pts.length / 6000), out = [];
+    for (let i = 0; i < pts.length; i += stride) out.push(pts[i]);
+    return out;
+  }
+  const m = new Map();
+  for (const [t, p] of pts) {
+    const dh = dayHour(t);
+    const key = Math.floor(t / 3600) * 3600; // bucket horaire UTC, affiché en Paris
+    if (!m.has(key)) m.set(key, [0, 0]);
+    const s = m.get(key); s[0] += p; s[1]++;
+  }
+  return [...m.entries()].map(([t, s]) => [t, s[0] / s[1]]).sort((a, b) => a[0] - b[0]);
+}
+function dailyStats(pts) {
+  const days = new Map();
+  for (const [t, p] of pts) {
+    const d = dayHour(t).day;
+    if (!days.has(d)) days.set(d, { min: Infinity, max: -Infinity, sum: 0, n: 0, neg: 0 });
+    const s = days.get(d);
+    if (p < s.min) s.min = p;
+    if (p > s.max) s.max = p;
+    s.sum += p; s.n++;
+    if (p < 0) s.neg++;
+  }
+  return [...days.entries()].map(([day, s]) => ({ day, min: s.min, max: s.max, moy: s.sum / s.n, n: s.n, neg: s.neg }))
+    .sort((a, b) => a.day < b.day ? -1 : 1);
+}
+
+/* ============ RENDU ============ */
+function axes(out, left, plotW, y, min, max, ticks) {
+  out += el("line", { x1: left, y1: y(min).toFixed(1), x2: left, y2: y(max).toFixed(1), stroke: INK, "stroke-width": 1 });
+  for (const t of ticks) {
+    out += el("line", { x1: left - 4, y1: y(t).toFixed(1), x2: left, y2: y(t).toFixed(1), stroke: INK, "stroke-width": 1 });
+    if (t !== 0) out += el("line", { x1: left, y1: y(t).toFixed(1), x2: left + plotW, y2: y(t).toFixed(1), stroke: "#f2f2f2", "stroke-width": 1 });
+    out += el("text", { x: left - 8, y: (y(t) + 3.5).toFixed(1), "text-anchor": "end", "font-size": 10, fill: "#666" }, fr1(t));
+  }
+  return out;
+}
+function xLabels(out, pts, x, yBase, left, plotW, n) {
+  out += el("line", { x1: x(0).toFixed(1), y1: yBase, x2: x(n - 1).toFixed(1), y2: yBase, stroke: INK, "stroke-width": 1 });
+  const nt = Math.min(6, n);
+  for (let k = 0; k < nt; k++) {
+    const i = Math.round(k * (n - 1) / Math.max(1, nt - 1));
+    out += el("line", { x1: x(i).toFixed(1), y1: yBase, x2: x(i).toFixed(1), y2: yBase + 4, stroke: INK, "stroke-width": 1 });
+    out += el("text", { x: x(i).toFixed(1), y: yBase + 16, "text-anchor": "middle", "font-size": 10, fill: "#666" },
+      dayHour(pts[i][0]).day.slice(8) + "/" + dayHour(pts[i][0]).day.slice(5, 7) + "/" + dayHour(pts[i][0]).day.slice(2, 4));
+  }
+  return out;
+}
+
+function renderPre(pts, upPts, downPts) {
+  const svg = $("cPre");
+  const W = 980, left = 52, right = 110, top = 18, bot = 30, H = 260;
+  svg.setAttribute("viewBox", "0 0 " + W + " " + H);
+  const n = pts.length;
+  if (!n) {
+    svg.innerHTML = el("text", { x: W / 2, y: H / 2, "text-anchor": "middle", "font-size": 14, fill: "#9a6700" },
+      "Aucune donnée PRE sur la période — ouvrez le panneau « Diagnostic des sources » ci-dessous.");
+    $("preNote").textContent = "Aucune donnée PRE chargée (data/pre_fr.json vide ou absent).";
+    return;
+  }
+  const plotW = W - left - right, plotH = H - top - bot;
+  const x = i => left + (n === 1 ? plotW / 2 : i * plotW / (n - 1));
+  let min = Math.min(0, ...pts.map(p => p[1]));
+  let max = Math.max(0, ...pts.map(p => p[1]));
+  if (upPts.length) { min = Math.min(min, ...upPts.map(p => p[1])); max = Math.max(max, ...upPts.map(p => p[1])); }
+  if (downPts.length) { min = Math.min(min, ...downPts.map(p => p[1])); max = Math.max(max, ...downPts.map(p => p[1])); }
+  if (max - min < 1e-9) { min -= 1; max += 1; }
+  const y = v => top + plotH - (v - min) / (max - min) * plotH;
+  const idxOf = new Map(pts.map((p, i) => [p[0], i]));
+  let out = "";
+  out = axes(out, left, plotW, y, min, max, uniq([min, max, 0].concat(niceTicks(min, max, 4))));
+  out += el("line", { x1: left, y1: y(0).toFixed(1), x2: left + plotW, y2: y(0).toFixed(1), stroke: INK, "stroke-width": 1 });
+  out += xLabels(out, pts, x, top + plotH, left, plotW, n);
+  if (downPts.length) out += linePath(downPts.map(p => p[1]), i => x(idxOf.get(downPts[i][0]) || i), y, DOWN, 1.2);
+  if (upPts.length) out += linePath(upPts.map(p => p[1]), i => x(idxOf.get(upPts[i][0]) || i), y, UP, 1.2);
+  out += linePath(pts.map(p => p[1]), x, y, INK, 1.5);
+  // annotation du max de la période
+  let mi = 0;
+  for (let i = 1; i < n; i++) if (pts[i][1] > pts[mi][1]) mi = i;
+  const dmax = dayHour(pts[mi][0]).day;
+  const atEnd = mi >= n - 2;
+  out += el("circle", { cx: x(mi).toFixed(1), cy: y(pts[mi][1]).toFixed(1), r: 3.2, fill: "none", stroke: INK, "stroke-width": 1 });
+  out += el("text", { x: (atEnd ? x(mi) - 7 : x(mi) + 7).toFixed(1), y: (y(pts[mi][1]) - 7).toFixed(1), "text-anchor": atEnd ? "end" : "start", "font-size": 10, fill: "#666" },
+    "max " + dmax.slice(8) + "/" + dmax.slice(5, 7) + "/" + dmax.slice(0, 4) + " : " + fr2(pts[mi][1]) + " €/MWh");
+  // étiquette de fin
+  out += el("circle", { cx: x(n - 1).toFixed(1), cy: y(pts[n - 1][1]).toFixed(1), r: 2.6, fill: INK });
+  out += el("text", { x: (x(n - 1) + 8).toFixed(1), y: (y(pts[n - 1][1]) + 4).toFixed(1), "font-size": 11.5, fill: INK }, "PRE " + fr1(pts[n - 1][1]));
+  svg.innerHTML = out;
+  const dec = pts.length > 6000 ? " (affichage décimé, ~6000 pts max)" : "";
+  $("preNote").textContent = n + " points affichés" + dec + " · max " + dmax + " = " + fr2(pts[mi][1]) + " €/MWh · min = " + fr2(Math.min(...pts.map(p => p[1]))) + " €/MWh. Noir = PRE" +
+    (upPts.length ? ", vert = hausse" : "") + (downPts.length ? ", rouge = baisse" : "") + ". Europe/Paris.";
+}
+
+function renderVs(prePts, daPts) {
+  const svg = $("cVs");
+  const W = 980, left = 52, right = 110, top = 18, panelH = 150, gap = 40, bot = 30;
+  const H = top + panelH + gap + panelH + bot;
+  svg.setAttribute("viewBox", "0 0 " + W + " " + H);
+  const daMap = new Map(daPts.map(p => [p[0], p[1]]));
+  const pairs = prePts.filter(p => daMap.has(p[0]));
+  if (!pairs.length) {
+    svg.innerHTML = el("text", { x: W / 2, y: H / 2, "text-anchor": "middle", "font-size": 13, fill: "#9a6700" },
+      "Pas de recouvrement PRE / spot DA sur la période (le bloc da de tb_fr.json couvre à partir de " + (daPts.length ? dayHour(daPts[0][0]).day : "n/a") + ").");
+    $("vsNote").textContent = "Aucun point commun PRE et spot DA sur la période affichée.";
+    return;
+  }
+  const n = pairs.length;
+  const plotW = W - left - right;
+  const x = i => left + (n === 1 ? plotW / 2 : i * plotW / (n - 1));
+  const preV = pairs.map(p => p[1]);
+  const daV = pairs.map(p => daMap.get(p[0]));
+  const spV = pairs.map((p, i) => p[1] - daV[i]);
+  let out = "";
+  [["PRE vs spot DA (€/MWh)", preV.concat(daV), 0, INK, ACCENT], ["Spread PRE − spot (€/MWh)", spV, 1, INK, null]].forEach((cfg, pi) => {
+    const y0 = top + pi * (panelH + gap);
+    let min = Math.min(0, ...cfg[1]), max = Math.max(0, ...cfg[1]);
+    if (max - min < 1e-9) { min -= 1; max += 1; }
+    const y = v => y0 + panelH - (v - min) / (max - min) * panelH;
+    out += el("text", { x: left, y: y0 - 8, "font-size": 11, fill: "#666", "letter-spacing": ".1em" }, cfg[0].toUpperCase());
+    out = axes(out, left, plotW, y, min, max, uniq([min, max, 0].concat(niceTicks(min, max, 3))));
+    out += el("line", { x1: left, y1: y(0).toFixed(1), x2: left + plotW, y2: y(0).toFixed(1), stroke: INK, "stroke-width": 1 });
+    out += xLabels(out, pairs, x, y0 + panelH, left, plotW, n);
+    if (pi === 0) {
+      out += linePath(daV, x, y, ACCENT, 1.3);
+      out += linePath(preV, x, y, INK, 1.5);
+      out += el("circle", { cx: x(n - 1).toFixed(1), cy: y(preV[n - 1]).toFixed(1), r: 2.6, fill: INK });
+      out += el("text", { x: (x(n - 1) + 8).toFixed(1), y: (y(preV[n - 1]) + 4).toFixed(1), "font-size": 11.5, fill: INK }, "PRE " + fr1(preV[n - 1]));
+      out += el("circle", { cx: x(n - 1).toFixed(1), cy: y(daV[n - 1]).toFixed(1), r: 2.6, fill: ACCENT });
+      out += el("text", { x: (x(n - 1) + 8).toFixed(1), y: (y(daV[n - 1]) - 7).toFixed(1), "font-size": 11.5, fill: ACCENT }, "DA " + fr1(daV[n - 1]));
+    } else {
+      out += linePath(spV, x, y, INK, 1.5);
+      const moy = spV.reduce((a, v) => a + v, 0) / spV.length;
+      out += el("line", { x1: left, y1: y(moy).toFixed(1), x2: left + plotW, y2: y(moy).toFixed(1), stroke: "#bbbbbb", "stroke-width": 1, "stroke-dasharray": "2 3" });
+      out += el("text", { x: left + 4, y: (y(moy) - 3).toFixed(1), "font-size": 10, fill: "#999" }, "moy " + fr1(moy));
+      let mi = 0;
+      for (let i = 1; i < n; i++) if (spV[i] > spV[mi]) mi = i;
+      out += el("circle", { cx: x(mi).toFixed(1), cy: y(spV[mi]).toFixed(1), r: 3, fill: "none", stroke: INK, "stroke-width": 1 });
+      out += el("text", { x: (x(mi) + 7).toFixed(1), y: (y(spV[mi]) - 7).toFixed(1), "font-size": 10, fill: "#666" }, "max " + fr1(spV[mi]));
+    }
+  });
+  svg.innerHTML = out;
+  const moySp = spV.reduce((a, v) => a + v, 0) / spV.length;
+  $("vsNote").textContent = pairs.length + " points communs PRE/DA sur la période · spread moyen " + fr2(moySp) + " €/MWh. Haut : PRE (noir) vs spot DA (bleu) ; bas : spread PRE − spot. Le spot DA provient du bloc da de data/tb_fr.json (pas de re-téléchargement).";
+}
+
+function renderCae(cae) {
+  const svg = $("cCae");
+  const W = 980, left = 52, right = 110, top = 18, panelH = 70, gap = 30, bot = 26;
+  const H = top + panelH + gap + panelH + bot;
+  svg.setAttribute("viewBox", "0 0 " + W + " " + H);
+  const k = cae.k || [], solde = cae.solde || [];
+  if (!k.length && !solde.length) {
+    svg.innerHTML = el("text", { x: W / 2, y: H / 2, "text-anchor": "middle", "font-size": 13, fill: "#9a6700" },
+      "Coefficient k / solde CAE non disponibles (bloc « cae » vide de data/pre_fr.json — source RTE data.rte-france.com non configurée).");
+    $("caeNote").textContent = "Séries mensuelles k et solde du CAE : n/a pour l'instant.";
+    return;
+  }
+  let out = "";
+  [["Coefficient k", k, 0], ["Solde CAE", solde, 1]].forEach(cfg => {
+    const y0 = top + cfg[2] * (panelH + gap);
+    const pts = cfg[1];
+    if (!pts.length) return;
+    const n = pts.length, plotW = W - left - right;
+    const x = i => left + (n === 1 ? plotW / 2 : i * plotW / (n - 1));
+    let min = Math.min(0, ...pts.map(p => p[1])), max = Math.max(0, ...pts.map(p => p[1]));
+    if (max - min < 1e-9) { min -= 1; max += 1; }
+    const y = v => y0 + panelH - (v - min) / (max - min) * panelH;
+    out += el("text", { x: left, y: y0 - 6, "font-size": 11, fill: "#666", "letter-spacing": ".1em" }, cfg[0].toUpperCase());
+    out += el("line", { x1: left, y1: y(0).toFixed(1), x2: left + plotW, y2: y(0).toFixed(1), stroke: INK, "stroke-width": 1 });
+    out += linePath(pts.map(p => p[1]), x, y, INK, 1.5);
+    const nt = Math.min(8, n);
+    for (let j = 0; j < nt; j++) {
+      const i = Math.round(j * (n - 1) / Math.max(1, nt - 1));
+      out += el("text", { x: x(i).toFixed(1), y: y0 + panelH + 14, "text-anchor": "middle", "font-size": 10, fill: "#666" }, String(pts[i][0]));
+    }
+  });
+  svg.innerHTML = out;
+  $("caeNote").textContent = (k.length ? k.length + " mois de coefficient k" : "k n/a") + " · " + (solde.length ? solde.length + " mois de solde CAE" : "solde n/a") + ".";
+}
+
+function renderTable(stats, daPts) {
+  const daMap = new Map();
+  for (const [t, p] of daPts) {
+    const d = dayHour(t).day;
+    if (!daMap.has(d)) daMap.set(d, [0, 0]);
+    const s = daMap.get(d); s[0] += p; s[1]++;
+  }
+  const preMap = new Map();
+  for (const s of stats) preMap.set(s.day, s);
+  const tb = $("tbl").querySelector("tbody");
+  tb.innerHTML = "";
+  const rows = stats.slice().reverse(), shown = rows.slice(0, 500); // plafond d'affichage 500 lignes
+  for (const s of shown) {
+    const da = daMap.get(s.day);
+    const sp = da ? s.moy - da[0] / da[1] : null;
+    const tr = document.createElement("tr");
+    tr.innerHTML = "<td>" + s.day + "</td><td>" + fr2(s.min) + "</td><td>" + fr2(s.max) + (s.max === Math.max(...stats.map(x => x.max)) ? ' <span style="font-size:10px;color:#666">max</span>' : "") +
+      "</td><td>" + fr2(s.moy) + "</td><td>" + s.neg + "</td><td>" + (da ? fr2(da[0] / da[1]) : "n/a") + "</td><td>" + (sp != null ? fr2(sp) : "n/a") + "</td>";
+    tb.appendChild(tr);
+  }
+  if (rows.length > shown.length) {
+    const tr = document.createElement("tr");
+    tr.innerHTML = '<td colspan="7" style="color:#666;font-size:12px">… ' + (rows.length - shown.length) + ' jours antérieurs non affichés ici (bouton « exporter CSV » pour tout avoir)</td>';
+    tb.appendChild(tr);
+  }
+}
+
+function render() {
+  const preR = applyRangePts(state.pre);
+  const upR = applyRangePts(state.up);
+  const downR = applyRangePts(state.down);
+  const daR = applyRangePts(state.da);
+  const aggPre = aggregate(preR), aggUp = aggregate(upR), aggDown = aggregate(downR), aggDa = aggregate(daR);
+  renderPre(aggPre, aggUp, aggDown);
+  renderVs(aggPre, aggDa);
+  renderCae(state.cae);
+  renderTable(dailyStats(preR), daR);
+  // lede stats
+  if (preR.length) {
+    const ds = dailyStats(preR);
+    let maxDay = ds[0];
+    for (const d of ds) if (d.max > maxDay.max) maxDay = d;
+    const neg = ds.reduce((a, d) => a + d.neg, 0);
+    $("ledeStats").textContent = preR.length + " points PRE sur la période · " + ds.length + " jours · jour max : " + maxDay.day + " (" + fr2(maxDay.max) + " €/MWh) · " + neg + " valeurs négatives.";
+  } else {
+    $("ledeStats").textContent = "Aucune donnée PRE sur la période.";
+  }
+}
+
+/* ============ CHARGEMENT : JSON same-origin d'abord, rendu immédiat ============ */
+function majBadges(preAt) {
+  $("bPre").textContent = "PRE : " + state.pre.length + " pts (pre_fr.json)";
+  $("bPre").className = "badge " + (state.pre.length ? "ok" : "warn");
+  $("bDA").textContent = state.da.length ? "DA : " + state.da.length + " pts (tb_fr.json)" : "DA : n/a";
+  $("bDA").className = "badge " + (state.da.length ? "ok" : "warn");
+  let lastT = 0;
+  for (const p of state.pre) if (p[0] > lastT) lastT = p[0];
+  const lastDay = lastT ? dayHour(lastT).day : null;
+  $("fresh").textContent = (preAt ? "data/pre_fr.json généré le " + new Date(preAt).toLocaleString("fr-FR") + " · " : "") +
+    (lastDay ? "PRE jusqu'au " + lastDay + " · " : "") + "affichage Europe/Paris, stockage UTC (epoch)";
+}
+async function load() {
+  const diag = [];
+  let preAt = null;
+  try {
+    const res = await fetchWithTimeout(CONFIG.preJson, 20000);
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const j = await res.json();
+    preAt = j.generated_at || null;
+    state.pre = (j.pre || []).map(p => [p[0], p[1]]);
+    state.up = (j.pre_up || []).map(p => [p[0], p[1]]);
+    state.down = (j.pre_down || []).map(p => [p[0], p[1]]);
+    state.cae = j.cae || { k: [], solde: [] };
+    diag.push("data/pre_fr.json : OK, " + state.pre.length + " pts PRE" +
+      (state.up.length ? ", " + state.up.length + " hausse" : "") + (state.down.length ? ", " + state.down.length + " baisse" : "") +
+      (j.pre_backfill_to ? ", backfill_to=" + j.pre_backfill_to : "") +
+      (preAt ? ", généré le " + new Date(preAt).toLocaleString("fr-FR") : ""));
+  } catch (e) {
+    state.pre = []; state.up = []; state.down = [];
+    diag.push("data/pre_fr.json : KO (" + errText(e) + ") — la page doit être servie en http(s), pas en file://");
+  }
+  try {
+    const res = await fetchWithTimeout(CONFIG.tbJson, 20000);
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const j = await res.json();
+    state.da = (j.da || []).map(p => [p[0], p[1]]);  // réutilisation du bloc da : pas de re-téléchargement du spot
+    diag.push("data/tb_fr.json : OK, " + state.da.length + " pts DA (réutilisés pour PRE vs spot)");
+  } catch (e) {
+    state.da = [];
+    diag.push("data/tb_fr.json : KO (" + errText(e) + ") — comparaison PRE vs spot indisponible");
+  }
+  try {
+    const res = await fetchWithTimeout(CONFIG.statusJson, 10000);
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const st = await res.json();
+    if (st && st.pre) {
+      const p = st.pre;
+      diag.push("source_status.json (bloc pre) : " + (p.ok ? "OK" : "KO/skipped") +
+        (p.reason ? " — " + p.reason : (p.error ? " — " + p.error : "")) +
+        (p.points != null ? " · " + p.points + " pts" : "") + (p.at ? " · " + new Date(p.at).toLocaleString("fr-FR") : ""));
+    } else {
+      diag.push("source_status.json : bloc « pre » absent (fetch_pre.py pas encore exécuté avec ENTSOE_TOKEN)");
+    }
+  } catch (e) {
+    diag.push("data/source_status.json : KO (" + errText(e) + ")");
+  }
+  $("diagList").innerHTML = diag.map(d => "<li>" + d + "</li>").join("");
+  majBadges(preAt);
+  $("warn").textContent = state.pre.length ? "" :
+    "AUCUNE DONNÉE PRE AFFICHÉE. " + diag.join(" ; ") + ". Ouvrez la page publiée (https://mb0102.github.io/Tableau-de-bord-TBx/pre.html), pas une copie locale en file://.";
+  render(); // ← rendu immédiat depuis les JSON locaux, aucune dépendance externe
+}
+// INIT
+$("refresh").onclick = load;
+$("range").onchange = render;
+$("gran").onchange = render;
+$("csvBtn").onclick = () => {
+  const daMap = new Map(state.da.map(p => [p[0], p[1]]));
+  const upMap = new Map(state.up.map(p => [p[0], p[1]]));
+  const downMap = new Map(state.down.map(p => [p[0], p[1]]));
+  let csv = "datetime_paris,pre_eur_mwh,pre_up_eur_mwh,pre_down_eur_mwh,spot_da_eur_mwh,spread_pre_moins_da_eur_mwh\n";
+  for (const [t, p] of state.pre) {
+    const iso = new Date(t * 1000).toLocaleString("sv-SE", { timeZone: CONFIG.tz }).replace(" ", "T");
+    const da = daMap.get(t);
+    csv += [iso, p, upMap.has(t) ? upMap.get(t) : "", downMap.has(t) ? downMap.get(t) : "",
+            da != null ? da : "", da != null ? (p - da).toFixed(4) : ""].join(",") + "\n";
+  }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  a.download = "pre_fr_" + new Date().toISOString().slice(0, 10) + ".csv";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+load();
+</script>
+</body>
+</html>
