@@ -172,6 +172,14 @@ def test_fetch_range_variantes():
     print("ok fetch_range : variante processType=A16 repliquee apres HTTP 400")
 
 
+def test_eic_ascii():
+    # Les EIC ENTSO-E font 16 caracteres ASCII : un tiret em-dash (——) provoque un HTTP 400
+    for code in (fp.CONTROL_AREA, fp.BIDDING_ZONE):
+        assert len(code) == 16 and code.isascii() and "—" not in code, code
+    assert fp.CONTROL_AREA == "10YFR-RTE------W" and fp.BIDDING_ZONE == "10YFR-RTE------C"
+    print("ok codes EIC ASCII 16 caracteres (control area + bidding zone)")
+
+
 def test_ack_reason_et_scrub():
     assert "No matching data found" in fp.ack_reason("<Reason><code>999</code><text>No matching data found</text></Reason>")
     fp.ENTSOE_TOKEN = "SECRET123"
@@ -192,6 +200,7 @@ def main():
     test_no_empty_overwrite()
     test_fetch_range_variantes()
     test_ack_reason_et_scrub()
+    test_eic_ascii()
     print("TOUS LES TESTS PASSENT")
 
 

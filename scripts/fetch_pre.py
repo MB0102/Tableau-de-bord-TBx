@@ -22,8 +22,8 @@ STATUS_OUT = os.getenv("STATUS_OUT", "data/source_status.json")
 ENTSOE_TOKEN = os.getenv("ENTSOE_TOKEN", "").strip()  # strip : un copier-coller avec retour a la ligne casserait la requete (HTTP 400/401)
 
 # --- Source PRE : ENTSO-E Transparency Platform, documentType A85 (Imbalance Prices, item 17.1.G),
-# processType A16 (Realized), zone France : control area 10YFR-RTE——W (prioritaire) puis
-# bidding zone 10YFR-RTE——C en secours. periodStart/periodEnd en UTC yyyyMMddHHmm, fenetre
+# processType A16 (Realized), zone France : control area 10YFR-RTE------W (prioritaire) puis
+# bidding zone 10YFR-RTE------C en secours. periodStart/periodEnd en UTC yyyyMMddHHmm, fenetre
 # maxi 1 an par requete. La reponse est du XML (parfois zippe) : Balancing_MarketDocument avec
 # TimeSeries/Period/Point (position + imbalance_Price.amount, resolution PT15M/PT30M/PT60M),
 # ou l'ancien schema GL_MarketDocument (price.amount). Licence CC BY 4.0 avec attribution.
@@ -32,8 +32,8 @@ ENTSOE_TOKEN = os.getenv("ENTSOE_TOKEN", "").strip()  # strip : un copier-coller
 API = "https://web-api.tp.entsoe.eu/api"
 DOC_TYPE = "A85"
 PROCESS_TYPE = "A16"
-CONTROL_AREA = os.getenv("PRE_CONTROL_AREA", "10YFR-RTE——W")
-BIDDING_ZONE = os.getenv("PRE_BIDDING_ZONE", "10YFR-RTE——C")
+CONTROL_AREA = os.getenv("PRE_CONTROL_AREA", "10YFR-RTE------W")
+BIDDING_ZONE = os.getenv("PRE_BIDDING_ZONE", "10YFR-RTE------C")
 PRE_RECENT_DAYS = int(os.getenv("PRE_RECENT_DAYS", "60"))          # fenetre recente re-telechargee (valeurs provisoires -> finales)
 PRE_BACKFILL_START = os.getenv("PRE_BACKFILL_START", "2025-01-01")  # borne arriere du backfill (ISP 15 min depuis le 01/01/2025)
 PRE_BACKFILL_CHUNK = int(os.getenv("PRE_BACKFILL_CHUNK_DAYS", "180"))
