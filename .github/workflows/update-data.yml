@@ -33,7 +33,7 @@ jobs:
         env:
           ENTSOE_TOKEN: ${{ secrets.ENTSOE_TOKEN }}
       - name: Token GitHub App dediee (bypass de la ruleset main pour le push auto-commit)
-        if: ${{ secrets.APP_ID != '' && secrets.APP_PRIVATE_KEY != '' }}
+        continue-on-error: true   # si APP_ID/APP_PRIVATE_KEY absents, on repliera sur github.token
         uses: actions/create-github-app-token@v1
         id: app-token
         with:
