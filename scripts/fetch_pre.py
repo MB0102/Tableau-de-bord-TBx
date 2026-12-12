@@ -73,13 +73,16 @@ def ack_reason(body):
     return m.group(1) if m else ""
 
 
-def http_get(url, retries=5):
-    """GET avec retry + backoff sur 429 et 5xx (stdlib uniquement). Sur 4xx, le corps
-    (acquittement ENTSO-E avec la raison) est lu et remonte dans l'erreur."""
+def http_get(url, retries=5, extra_headers=None):
+    """GET avec retry + backoff sur 429 et 5xx (stdlib uniquement). Sur 4xx, le corps brut
+    (acquittement ENTSO-E avec la raison) est lu et remonte dans l'erreur pour le log CI."""
     last = None
     for attempt in range(retries):
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+            hdrs = {"User-Agent": "Mozilla/5.0"}
+            if extra_headers:
+                hdrs.update(extra_headers)
+            req = urllib.request.Request(url, headers=hdrs)
             with urllib.request.urlopen(req, timeout=90) as r:
                 return r.read()
         except urllib.error.HTTPError as e:
@@ -95,11 +98,14 @@ def http_get(url, retries=5):
                 continue
             body = ""
             try:
-                body = e.read().decode("utf-8", "replace")[:400]
+                body = e.read().decode("utf-8", "replace")
             except Exception:
                 pass
+            snippet = re.sub(r"\s+", " ", body)[:600]
             reason = ack_reason(body)
-            raise RuntimeError(f"HTTP {e.code} sur {scrub(url)[:90]}" + (f" (ack: {reason})" if reason else ""))
+            raise RuntimeError(f"HTTP {e.code} sur {scrub(url)[:90]}" +
+                               (f" (ack: {reason})" if reason else "") +
+                               (f" body={scrub(snippet)}" if snippet else ""))
     raise RuntimeError(f"echec apres {retries} tentatives: {scrub(url)[:80]} (derniere erreur: {last})")
 
 
@@ -229,27 +235,34 @@ def fetch_range(start_utc, end_utc):
     comptes ENTSO-E, processType peut etre refuse avec A85 -> HTTP 400). Retourne le dict de
     parse_a85 (vide si aucune donnee)."""
     base = {
-        "securityToken": ENTSOE_TOKEN,
         "documentType": DOC_TYPE,
         "periodStart": start_utc.strftime("%Y%m%d%H%M"),
         "periodEnd": end_utc.strftime("%Y%m%d%H%M"),
     }
-    variants = []
-    for domain_key, domain in (("controlArea_Domain", CONTROL_AREA), ("biddingZone_Domain", BIDDING_ZONE)):
-        variants.append((domain_key, domain, False))
-        variants.append((domain_key, domain, True))
+    # Variantes essayees en sequence : domaine (controlArea, biddingZone, in_Domain),
+    # avec/sans processType=A16, token en query param ou en header SECURITY_TOKEN.
+    variants = [
+        ({"controlArea_Domain": CONTROL_AREA}, {}),
+        ({"controlArea_Domain": CONTROL_AREA, "processType": PROCESS_TYPE}, {}),
+        ({"biddingZone_Domain": BIDDING_ZONE}, {}),
+        ({"in_Domain": CONTROL_AREA}, {}),
+        ({"controlArea_Domain": CONTROL_AREA}, {"SECURITY_TOKEN": ENTSOE_TOKEN}),
+        ({"controlArea_Domain": CONTROL_AREA, "processType": PROCESS_TYPE}, {"SECURITY_TOKEN": ENTSOE_TOKEN}),
+    ]
     last_err = None
     empty = {"pre": {}, "up": {}, "down": {}, "series": 0, "domain": CONTROL_AREA}
-    for domain_key, domain, with_proc in variants:
+    for extra, hdrs in variants:
         q = dict(base)
-        q[domain_key] = domain
-        if with_proc:
-            q["processType"] = PROCESS_TYPE
-        url = API + "?" + urllib.parse.urlencode(q)
+        q.update(extra)
+        if hdrs:
+            url = API + "?" + urllib.parse.urlencode(q)  # token uniquement en header
+        else:
+            q["securityToken"] = ENTSOE_TOKEN
+            url = API + "?" + urllib.parse.urlencode(q)
         try:
-            data = maybe_unzip(http_get(url))
+            data = maybe_unzip(http_get(url, extra_headers=hdrs or None))
             parsed = parse_a85(data)
-            parsed["domain"] = domain
+            parsed["domain"] = extra.get("controlArea_Domain") or extra.get("biddingZone_Domain") or extra.get("in_Domain")
             if parsed["pre"]:
                 return parsed
             empty = parsed
@@ -269,7 +282,7 @@ def fetch_pre(old_pre, old_up, old_down, backfill_to):
     - re-telecharge la fenetre recente (revisions provisoires -> finales) ;
     - backfill progressif par chunk vers PRE_BACKFILL_START, curseur pre_backfill_to.
     Ne renvoie jamais un bloc vide si l'ancien existe (no-empty-overwrite)."""
-    end = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
+    end = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)  # pas de periodEnd dans le futur (sinon HTTP 400 possible)
     pre = {int(t): float(p) for t, p in old_pre}
     up = {int(t): float(p) for t, p in old_up}
     down = {int(t): float(p) for t, p in old_down}
