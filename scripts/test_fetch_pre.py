@@ -155,10 +155,10 @@ def test_fetch_range_variantes():
     calls = []
     orig = fp.http_get
 
-    def fake(url, retries=5):
+    def fake(url, retries=5, extra_headers=None):
         calls.append(url)
         if len(calls) == 1:
-            raise RuntimeError("HTTP 400 sur https://web-api.tp.entsoe.eu/api (ack: Invalid combination of parameters)")
+            raise RuntimeError("HTTP 400 sur https://web-api.tp.entsoe.eu/api (ack: Invalid combination of parameters) body=<Acknowledgement_MarketDocument>")
         return ECHANTILLON_451_6.encode()
 
     fp.http_get = fake
