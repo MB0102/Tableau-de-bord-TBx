@@ -32,7 +32,15 @@ jobs:
         continue-on-error: true   # un souci PRE ne doit jamais bloquer la maj TB1/TB2
         env:
           ENTSOE_TOKEN: ${{ secrets.ENTSOE_TOKEN }}
+      - name: Token GitHub App dediee (bypass de la ruleset main pour le push auto-commit)
+        if: ${{ secrets.APP_ID != '' && secrets.APP_PRIVATE_KEY != '' }}
+        uses: actions/create-github-app-token@v1
+        id: app-token
+        with:
+          app-id: ${{ secrets.APP_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
       - uses: stefanzweifel/git-auto-commit-action@v5
         with:
           file_pattern: data/*.json
           commit_message: "chore(data): maj TB1/TB2 France (DA + intraday) + PRE (ENTSO-E A85)"
+          token: ${{ steps.app-token.outputs.token || github.token }}
