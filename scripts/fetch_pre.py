@@ -19,7 +19,7 @@ except Exception:  # fallback si zoneinfo indisponible
 
 OUT = os.getenv("OUT", "data/pre_fr.json")
 STATUS_OUT = os.getenv("STATUS_OUT", "data/source_status.json")
-ENTSOE_TOKEN = os.getenv("ENTSOE_TOKEN", "")
+ENTSOE_TOKEN = os.getenv("ENTSOE_TOKEN", "").strip()  # strip : un copier-coller avec retour a la ligne casserait la requete (HTTP 400/401)
 
 # --- Source PRE : ENTSO-E Transparency Platform, documentType A85 (Imbalance Prices, item 17.1.G),
 # processType A16 (Realized), zone France : control area 10YFR-RTE——W (prioritaire) puis
@@ -62,8 +62,20 @@ def write_status(pre_st):
         print(f"ecriture du statut KO: {e}", file=sys.stderr)
 
 
+def scrub(url):
+    """Ne jamais logger le token : on le masque dans les URLs affichees."""
+    return url.replace(ENTSOE_TOKEN, "***") if ENTSOE_TOKEN else url
+
+
+def ack_reason(body):
+    """ENTSO-E repond parfois par un acquittement XML avec <Reason><text>... : on l'extrait."""
+    m = re.search(r"<text>([^<]+)</text>", body or "")
+    return m.group(1) if m else ""
+
+
 def http_get(url, retries=5):
-    """GET avec retry + backoff sur 429 et 5xx (stdlib uniquement)."""
+    """GET avec retry + backoff sur 429 et 5xx (stdlib uniquement). Sur 4xx, le corps
+    (acquittement ENTSO-E avec la raison) est lu et remonte dans l'erreur."""
     last = None
     for attempt in range(retries):
         try:
@@ -78,11 +90,17 @@ def http_get(url, retries=5):
                     wait = min(60, int(e.headers.get("Retry-After") or wait))
                 except Exception:
                     pass
-                print(f"HTTP {e.code} sur {url[:80]}, retry dans {wait}s ({attempt + 1}/{retries})", file=sys.stderr)
+                print(f"HTTP {e.code} sur {scrub(url)[:80]}, retry dans {wait}s ({attempt + 1}/{retries})", file=sys.stderr)
                 time.sleep(wait)
                 continue
-            raise RuntimeError(f"HTTP {e.code} sur {url[:90]}")
-    raise RuntimeError(f"echec apres {retries} tentatives: {url[:80]} (derniere erreur: {last})")
+            body = ""
+            try:
+                body = e.read().decode("utf-8", "replace")[:400]
+            except Exception:
+                pass
+            reason = ack_reason(body)
+            raise RuntimeError(f"HTTP {e.code} sur {scrub(url)[:90]}" + (f" (ack: {reason})" if reason else ""))
+    raise RuntimeError(f"echec apres {retries} tentatives: {scrub(url)[:80]} (derniere erreur: {last})")
 
 
 def maybe_unzip(data):
@@ -206,25 +224,44 @@ def _parse_a85_doc(xml_bytes, out):
 
 
 def fetch_range(start_utc, end_utc):
-    """Une fenetre UTC [start, end[ sur A85 : control area d'abord, bidding zone en secours.
-    Retourne le dict de parse_a85 (vide si aucune donnee)."""
+    """Une fenetre UTC [start, end[ sur A85. Variantes essayees en sequence jusqu'a obtenir
+    des points : control area puis bidding zone, sans puis avec processType=A16 (selon les
+    comptes ENTSO-E, processType peut etre refuse avec A85 -> HTTP 400). Retourne le dict de
+    parse_a85 (vide si aucune donnee)."""
     base = {
         "securityToken": ENTSOE_TOKEN,
         "documentType": DOC_TYPE,
-        "processType": PROCESS_TYPE,
         "periodStart": start_utc.strftime("%Y%m%d%H%M"),
         "periodEnd": end_utc.strftime("%Y%m%d%H%M"),
     }
+    variants = []
     for domain_key, domain in (("controlArea_Domain", CONTROL_AREA), ("biddingZone_Domain", BIDDING_ZONE)):
+        variants.append((domain_key, domain, False))
+        variants.append((domain_key, domain, True))
+    last_err = None
+    empty = {"pre": {}, "up": {}, "down": {}, "series": 0, "domain": CONTROL_AREA}
+    for domain_key, domain, with_proc in variants:
         q = dict(base)
         q[domain_key] = domain
+        if with_proc:
+            q["processType"] = PROCESS_TYPE
         url = API + "?" + urllib.parse.urlencode(q)
-        data = maybe_unzip(http_get(url))
-        parsed = parse_a85(data)
-        parsed["domain"] = domain
-        if parsed["pre"]:
-            return parsed
-    return parsed if parsed["series"] else {"pre": {}, "up": {}, "down": {}, "series": 0, "domain": CONTROL_AREA}
+        try:
+            data = maybe_unzip(http_get(url))
+            parsed = parse_a85(data)
+            parsed["domain"] = domain
+            if parsed["pre"]:
+                return parsed
+            empty = parsed
+        except Exception as e:
+            last_err = e
+            msg = str(e)
+            if "HTTP 400" in msg or "HTTP 401" in msg or "HTTP 403" in msg:
+                continue  # variante suivante (mauvaise combinaison de parametres ou token)
+            raise
+    if last_err is not None:
+        raise last_err
+    return empty
 
 
 def fetch_pre(old_pre, old_up, old_down, backfill_to):
