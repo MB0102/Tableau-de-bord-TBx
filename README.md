@@ -23,9 +23,24 @@ Dashboard statique qui suit les spreads top-bottom **TB1** et **TB2** sur la zon
 | Day-ahead 15 min FR | https://api.energy-charts.info/price?bzn=FR (doc : https://api.energy-charts.info/llms-full.txt) | non | oui |
 | Intraday continu M7 FR (source retenue) | Scraping des pages publiques Market Results EPEX SPOT (`modality=Continuous&product=15&market_area=FR&delivery_date=...` (colonne retenue : « Weight Avg. (€/MWh) » du continu M7 ; « Price (€/MWh) » des IDA en secours), fallback IDA1/2/3) | gratuit, usage interne uniquement | non -> GitHub Actions |
 | Intraday trade-level officiel (payant) | API/SFTP via https://webshop.eex-group.com/epex-spot-public-market-data | contrat payant | non -> GitHub Actions |
+| PRE (prix de règlement des écarts) 15 min FR | ENTSO-E Transparency Platform, API REST `https://web-api.tp.entsoe.eu/api` : `documentType=A85` (Imbalance Prices, item 17.1.G), `processType=A16`, `controlArea_Domain=10YFR-RTE——W` (secours `biddingZone_Domain=10YFR-RTE——C`), périodes UTC `yyyyMMddHHmm`, fenetre maxi 1 an | `ENTSOE_TOKEN` (secret GitHub ; a demander a transparency@entsoe.eu) | non -> GitHub Actions |
 
 Donnees EPEX SPOT re-publiees par RTE : propriete EPEX SPOT SE / Nord Pool AS, usage interne/personnel uniquement.
 Prix day-ahead energy-charts : licence CC BY 4.0, attribution energy-charts.info / Bundesnetzagentur | SMARD.de.
+PRE ENTSO-E Transparency Platform : licence CC BY 4.0, attribution ENTSO-E.
+
+## Tableau de bord PRE (prix de règlement des écarts, France)
+
+- Page publiee : https://mb0102.github.io/Tableau-de-bord-TBx/pre.html (statique, zéro CDN, SVG inline, mêmes conventions que `tufte.html` : lecture d'abord de `data/pre_fr.json`, rendu immédiat, panneau « Diagnostic des sources », export CSV de tout l'historique, sélecteur de période 30 j / 90 j / 1 an / tout).
+- `data/pre_fr.json` : historique PRE France, même format que `tb_fr.json` (points `[epoch_utc_secondes, prix_eur_mwh]`, triés, timezone d'affichage Europe/Paris) :
+  - `pre` : courbe principale (prix de règlement des écarts, ISP 15 min depuis le 01/01/2025, 30 min avant) ;
+  - `pre_up` / `pre_down` : composantes hausse/baisse quand la source les distingue (vide sinon) ;
+  - `cae` : séries mensuelles `{"k": [["2025-01", …]], "solde": [["2025-01", …]]}` (coefficient k et solde du CAE ; non peuplées tant que la source RTE data.rte-france.com n'est pas configurée) ;
+  - `pre_backfill_to` : curseur de backfill progressif (borne `PRE_BACKFILL_START`, 2025-01-01 par défaut) ;
+  - rétention sans plafond, fusion sans perte, jamais d'écrasement par un fetch vide.
+- `scripts/fetch_pre.py` : collecte ENTSO-E A85 (retry 429/5xx, re-fetch de la fenêtre récente pour les valeurs provisoires puis finales, backfill par chunks, no-empty-overwrite), écrit `data/pre_fr.json` et fusionne son diagnostic sous la clé `pre` de `data/source_status.json` (sans écraser le statut TB). Lancé par `.github/workflows/update-data.yml` (mêmes cron) avec `ENTSOE_TOKEN: ${{ secrets.ENTSOE_TOKEN }}`, en `continue-on-error` pour ne jamais bloquer la maj TB. Sans token, le run est ignoré (exit 0) et le statut l'indique. Premier run avec le token : backfill progressif depuis 2025-01-01.
+- `scripts/test_fetch_pre.py` : tests unitaires (stdlib) — parsing XML A85 sur échantillon (schémas 451-6 et GL, PT15M/PT30M, réponse zippee, acquittement « No matching data found »), merge/backfill sans perte avec curseur, no-empty-overwrite. Lancer : `python3 scripts/test_fetch_pre.py`.
+- Réutilisation TBx : `pre.html` lit le bloc `da` de `data/tb_fr.json` pour afficher PRE vs prix spot day-ahead et le spread PRE − spot (aucun re-téléchargement du spot). Les blocs `da`/`id` et les pages `index.html`/`tufte.html` ne sont pas modifiés.
 
 ## Test local
 

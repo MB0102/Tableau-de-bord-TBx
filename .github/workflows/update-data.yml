@@ -27,7 +27,12 @@ jobs:
           python scripts/fetch_tb.py
         env:
           ID_SCRAPE_DAYS: ${{ github.event.inputs.backfill_days || '3' }}
+      - name: Collecte PRE France (ENTSO-E A85)
+        run: python scripts/fetch_pre.py
+        continue-on-error: true   # un souci PRE ne doit jamais bloquer la maj TB1/TB2
+        env:
+          ENTSOE_TOKEN: ${{ secrets.ENTSOE_TOKEN }}
       - uses: stefanzweifel/git-auto-commit-action@v5
         with:
           file_pattern: data/*.json
-          commit_message: "chore(data): maj TB1/TB2 France (DA + intraday)"
+          commit_message: "chore(data): maj TB1/TB2 France (DA + intraday) + PRE (ENTSO-E A85)"
