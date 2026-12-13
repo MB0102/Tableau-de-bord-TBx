@@ -74,7 +74,7 @@
 
   <h2>PRE vs TB1 / TB2 (€/MWh/jour)</h2>
   <svg id="cTb" viewBox="0 0 980 240" role="img" aria-label="PRE moyen journalier vs TB1 et TB2 day-ahead"></svg>
-  <p class="note" id="tbNote">Noir = TB2 DA, ambre = TB1 DA, bleu = PRE moy/jour. TB calculés depuis le bloc <code>da</code> (méthode Modo, granularité choisie).</p>
+  <p class="note" id="tbNote">TB1/TB2 = spreads journaliers du spot DA (méthode Modo, granularité choisie) · PRE = moyenne journalière · €/MWh/jour.</p>
 
   <h2>Statistiques journalières</h2>
   <div class="scroll">
@@ -309,7 +309,8 @@ function renderVs(prePts, daPts) {
       let mi = 0;
       for (let i = 1; i < n; i++) if (spV[i] > spV[mi]) mi = i;
       out += el("circle", { cx: x(mi).toFixed(1), cy: y(spV[mi]).toFixed(1), r: 3, fill: "none", stroke: INK, "stroke-width": 1 });
-      out += el("text", { x: (x(mi) + 7).toFixed(1), y: (y(spV[mi]) - 7).toFixed(1), "font-size": 10, fill: "#666" }, "max " + fr1(spV[mi]));
+      const maxLy = Math.max(y0 + 12, y(spV[mi]) - 7);   // jamais sous le titre du panneau
+      out += el("text", { x: (x(mi) + 7).toFixed(1), y: maxLy.toFixed(1), "font-size": 10, fill: "#666" }, "max " + fr1(spV[mi]));
     }
   });
   svg.innerHTML = out;
@@ -341,7 +342,7 @@ function dailyTB(points, stepMin) {
 
 function renderTb(dTB, dPre) {
   const svg = $("cTb");
-  const W = 980, left = 52, right = 120, top = 18, bot = 30, H = 240;
+  const W = 980, left = 52, right = 16, top = 30, bot = 30, H = 250;
   svg.setAttribute("viewBox", "0 0 " + W + " " + H);
   const preMap = new Map(dPre.map(d => [d.day, d.moy]));
   const rows = dTB.filter(d => preMap.has(d.day));
@@ -367,18 +368,24 @@ function renderTb(dTB, dPre) {
   }
   out += linePath(preM, x, y, ACCENT, 1.5);
   out += linePath(tb1, x, y, "#b45309", 1.3);
-  out += linePath(tb2, x, y, INK, 1.5);
+  out += linePath(tb2, x, y, INK, 1.8);
+  // légende en haut du panneau (évite les chevauchements de fin de courbe)
+  const leg = [["TB2 DA", INK], ["TB1 DA", "#b45309"], ["PRE moy/j", ACCENT]];
+  let lx = left + 2;
+  for (const [lab, col] of leg) {
+    out += el("line", { x1: lx.toFixed(1), y1: (top - 16).toFixed(1), x2: (lx + 18).toFixed(1), y2: (top - 16).toFixed(1), stroke: col, "stroke-width": 2 });
+    out += el("text", { x: (lx + 22).toFixed(1), y: (top - 12).toFixed(1), "font-size": 11, fill: col }, lab);
+    lx += 22 + lab.length * 6.6 + 22;
+  }
   let mi = 0;
   for (let i = 1; i < n; i++) if (tb2[i] > tb2[mi]) mi = i;
   if (n > 1) {
     out += el("circle", { cx: x(mi).toFixed(1), cy: y(tb2[mi]).toFixed(1), r: 3.2, fill: "none", stroke: INK, "stroke-width": 1 });
-    out += el("text", { x: (x(mi) + 7).toFixed(1), y: (y(tb2[mi]) - 7).toFixed(1), "font-size": 10, fill: "#666" }, "max TB2 " + rows[mi].day.slice(8) + "/" + rows[mi].day.slice(5, 7) + " : " + fr1(tb2[mi]));
+    const mLy = Math.max(top + 12, y(tb2[mi]) - 7);
+    out += el("text", { x: (x(mi) + 7).toFixed(1), y: mLy.toFixed(1), "font-size": 10, fill: "#666" }, "max TB2 " + rows[mi].day.slice(8) + "/" + rows[mi].day.slice(5, 7) + " : " + fr1(tb2[mi]));
   }
-  out += el("text", { x: left + plotW + 8, y: (y(tb2[n - 1]) + 4).toFixed(1), "font-size": 11.5, fill: INK }, "TB2 " + fr1(tb2[n - 1]));
-  out += el("text", { x: left + plotW + 8, y: (y(tb1[n - 1]) + 4).toFixed(1), "font-size": 11.5, fill: "#b45309" }, "TB1 " + fr1(tb1[n - 1]));
-  out += el("text", { x: left + plotW + 8, y: (y(preM[n - 1]) + 4).toFixed(1), "font-size": 11.5, fill: ACCENT }, "PRE " + fr1(preM[n - 1]));
   svg.innerHTML = out;
-  $("tbNote").textContent = n + " j · TB2 max " + fr1(tb2[mi]) + " €/MWh/j · PRE moy " + fr1(preM[n - 1]) + " €/MWh (dernier jour)";
+  $("tbNote").textContent = n + " j · dernier jour : TB2 " + fr1(tb2[n - 1]) + " · TB1 " + fr1(tb1[n - 1]) + " · PRE " + fr1(preM[n - 1]) + " €/MWh · TB2 max " + fr1(tb2[mi]) + " €/MWh/j";
 }
 
 function renderTable(stats, daPts) {
