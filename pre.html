@@ -410,13 +410,11 @@ function renderDec(prePts, daPts) {
   }
   if (pairs.length > 1500) { const st = Math.ceil(pairs.length / 1500); pairs = pairs.filter((_, i) => i % st === 0); }
   const n = pairs.length, plotW = W - left - right, plotH = H - top - bot;
-  const x = v => left + plotW * v, y = v => top + plotH - plotH * v;
   let min = 0, max = 0;
   for (const p of pairs) { min = Math.min(min, p[1], daMap.get(p[0])); max = Math.max(max, p[1], daMap.get(p[0])); }
   const span = max - min || 1; min -= span * 0.05; max += span * 0.05;
   const X = v => left + (v - min) / (max - min) * plotW, Y = v => top + plotH - (v - min) / (max - min) * plotH;
   let out = axes("", left, plotW, Y, min, max, uniq([min, max, 0].concat(niceTicks(min, max, 4))));
-  out += el("text", { x: left - 8, y: (top - 6).toString(), "font-size": 10, fill: "#666" }, "");
   // diagonale y = x
   out += el("line", { x1: X(min).toFixed(1), y1: Y(min).toFixed(1), x2: X(max).toFixed(1), y2: Y(max).toFixed(1), stroke: "#999", "stroke-width": 1, "stroke-dasharray": "4 3" });
   out += el("text", { x: X(max) - 4, y: Y(max) - 6, "text-anchor": "end", "font-size": 10, fill: "#999" }, "PRE = spot");
