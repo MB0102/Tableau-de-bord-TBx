@@ -51,15 +51,14 @@
 <body>
 <main>
   <h1>PRE — prix de règlement des écarts, France</h1>
-  <p class="lede">ISP 15 min (96 valeurs/jour depuis le 01/01/2025, 30 min avant), publié par RTE, collecté via
-    ENTSO-E Transparency Platform (documentType A85, item 17.1.G, CC BY 4.0).
-    · <a href="index.html">TB1/TB2 classique</a> · <a href="tufte.html">TB1/TB2 Tufte</a> ·
+  <p class="lede">Prix de règlement des écarts (ISP 15 min, RTE) via ENTSO-E A85 ·
+    <a href="index.html">TB1/TB2</a> · <a href="tufte.html">Tufte</a> ·
     <span class="badge" id="bPre">PRE : …</span> <span class="badge" id="bDA">DA : …</span></p>
 
   <p class="controls">
     période <select id="range"><option value="30" selected>30 j</option><option value="90">90 j</option><option value="365">1 an</option><option value="0">tout</option></select>
-    · granularité <select id="gran"><option value="15" selected>15 min</option><option value="60">horaire (moyenne)</option></select>
-    · <button id="refresh">actualiser</button> · <button id="csvBtn">exporter CSV (tout l'historique)</button>
+    · granularité <select id="gran"><option value="15" selected>15 min</option><option value="60">horaire</option></select>
+    · <button id="refresh">actualiser</button> · <button id="csvBtn">CSV (tout)</button>
   </p>
   <p class="note" id="fresh"></p>
   <p class="note warnline" id="warn"></p>
@@ -67,20 +66,20 @@
 
   <h2>PRE (€/MWh) au pas de marché</h2>
   <svg id="cPre" viewBox="0 0 980 260" role="img" aria-label="Courbe du prix de règlement des écarts"></svg>
-  <p class="note" id="preNote">Noir = PRE ; vert = composante hausse, rouge = composante baisse (si publiées). Le point max de la période est annoté. Affichage Europe/Paris.</p>
+  <p class="note" id="preNote">Europe/Paris · max annoté. Vert = hausse, rouge = baisse (si publiées).</p>
 
-  <h2>PRE vs prix spot day-ahead (réutilisé depuis data/tb_fr.json)</h2>
+  <h2>PRE vs spot DA</h2>
   <svg id="cVs" viewBox="0 0 980 380" role="img" aria-label="PRE superposé au spot day-ahead, et spread PRE moins spot"></svg>
-  <p class="note" id="vsNote">Haut : PRE (noir) et spot DA 15 min (bleu). Bas : spread PRE − spot (€/MWh). Le spot DA n'est pas re-téléchargé ici : il provient du bloc <code>da</code> de <code>data/tb_fr.json</code>.</p>
+  <p class="note" id="vsNote">Haut : PRE (noir) vs spot DA (bleu, bloc <code>da</code> de tb_fr.json). Bas : spread PRE − spot.</p>
 
-  <h2>Coefficient k et solde du CAE (mensuel, si disponibles)</h2>
+  <h2>k et solde CAE (mensuel)</h2>
   <svg id="cCae" viewBox="0 0 980 200" role="img" aria-label="Coefficient k et solde du compte ajustement-écart, mensuels"></svg>
   <p class="note" id="caeNote"></p>
 
   <h2>Statistiques journalières</h2>
   <div class="scroll">
   <table id="tbl">
-    <caption>Par jour calendaire Europe/Paris, tri antichronologique, plafonné à 500 lignes (le CSV exporte tout). « nég. » = nombre de valeurs PRE &lt; 0.</caption>
+    <caption>€/MWh par jour (Europe/Paris), plafonné à 500 lignes — le CSV exporte tout. « nég. » = nb de PRE &lt; 0.</caption>
     <thead><tr><th>Date</th><th>PRE min</th><th>PRE max</th><th>PRE moy</th><th>nég.</th><th>spot DA moy</th><th>spread moy</th></tr></thead>
     <tbody></tbody>
   </table>
@@ -92,8 +91,8 @@
   </details>
 
   <footer>
-    Sources : <code>data/pre_fr.json</code> (PRE France, ENTSO-E Transparency Platform A85/17.1.G, licence <a href="https://transparency.entsoe.eu/content/static_content/Static%20content/web%20api/How_to_get_security_token_before_you_can_use_the_API.pdf">CC BY 4.0</a> — attribution ENTSO-E) produit par le workflow GitHub Actions (<code>scripts/fetch_pre.py</code>) ;
-    prix spot DA 15 min réutilisé depuis <code>data/tb_fr.json</code> (bloc <code>da</code>, EPEX SPOT / energy-charts, usage interne). Page 100% statique, zéro CDN, calculs côté client, aucun traceur.
+    PRE : <code>data/pre_fr.json</code>, ENTSO-E A85 (CC BY 4.0, attribution ENTSO-E) via <code>scripts/fetch_pre.py</code> ·
+    spot DA : bloc <code>da</code> de <code>data/tb_fr.json</code> (EPEX SPOT, usage interne) · page statique zéro CDN.
   </footer>
 </main>
 
@@ -230,8 +229,8 @@ function renderPre(pts, upPts, downPts) {
   const n = pts.length;
   if (!n) {
     svg.innerHTML = el("text", { x: W / 2, y: H / 2, "text-anchor": "middle", "font-size": 14, fill: "#9a6700" },
-      "Aucune donnée PRE sur la période — ouvrez le panneau « Diagnostic des sources » ci-dessous.");
-    $("preNote").textContent = "Aucune donnée PRE chargée (data/pre_fr.json vide ou absent).";
+      "Aucune donnée PRE sur la période — voir le diagnostic.");
+    $("preNote").textContent = "data/pre_fr.json vide ou absent.";
     return;
   }
   const plotW = W - left - right, plotH = H - top - bot;
@@ -263,8 +262,7 @@ function renderPre(pts, upPts, downPts) {
   out += el("text", { x: (x(n - 1) + 8).toFixed(1), y: (y(pts[n - 1][1]) + 4).toFixed(1), "font-size": 11.5, fill: INK }, "PRE " + fr1(pts[n - 1][1]));
   svg.innerHTML = out;
   const dec = pts.length > 6000 ? " (affichage décimé, ~6000 pts max)" : "";
-  $("preNote").textContent = n + " points affichés" + dec + " · max " + dmax + " = " + fr2(pts[mi][1]) + " €/MWh · min = " + fr2(Math.min(...pts.map(p => p[1]))) + " €/MWh. Noir = PRE" +
-    (upPts.length ? ", vert = hausse" : "") + (downPts.length ? ", rouge = baisse" : "") + ". Europe/Paris.";
+  $("preNote").textContent = n + " pts" + dec + " · max " + dmax + " = " + fr2(pts[mi][1]) + " · min = " + fr2(Math.min(...pts.map(p => p[1]))) + " €/MWh";
 }
 
 function renderVs(prePts, daPts) {
@@ -276,8 +274,8 @@ function renderVs(prePts, daPts) {
   const pairs = prePts.filter(p => daMap.has(p[0]));
   if (!pairs.length) {
     svg.innerHTML = el("text", { x: W / 2, y: H / 2, "text-anchor": "middle", "font-size": 13, fill: "#9a6700" },
-      "Pas de recouvrement PRE / spot DA sur la période (le bloc da de tb_fr.json couvre à partir de " + (daPts.length ? dayHour(daPts[0][0]).day : "n/a") + ").");
-    $("vsNote").textContent = "Aucun point commun PRE et spot DA sur la période affichée.";
+      "Pas de recouvrement PRE / spot DA sur la période.");
+    $("vsNote").textContent = "Aucun point commun PRE/DA sur la période.";
     return;
   }
   const n = pairs.length;
@@ -316,7 +314,7 @@ function renderVs(prePts, daPts) {
   });
   svg.innerHTML = out;
   const moySp = spV.reduce((a, v) => a + v, 0) / spV.length;
-  $("vsNote").textContent = pairs.length + " points communs PRE/DA sur la période · spread moyen " + fr2(moySp) + " €/MWh. Haut : PRE (noir) vs spot DA (bleu) ; bas : spread PRE − spot. Le spot DA provient du bloc da de data/tb_fr.json (pas de re-téléchargement).";
+  $("vsNote").textContent = pairs.length + " pts communs · spread moyen " + fr2(moySp) + " €/MWh";
 }
 
 function renderCae(cae) {
@@ -327,8 +325,8 @@ function renderCae(cae) {
   const k = cae.k || [], solde = cae.solde || [];
   if (!k.length && !solde.length) {
     svg.innerHTML = el("text", { x: W / 2, y: H / 2, "text-anchor": "middle", "font-size": 13, fill: "#9a6700" },
-      "Coefficient k / solde CAE non disponibles (bloc « cae » vide de data/pre_fr.json — source RTE data.rte-france.com non configurée).");
-    $("caeNote").textContent = "Séries mensuelles k et solde du CAE : n/a pour l'instant.";
+      "k / solde CAE non disponibles (bloc cae vide).");
+    $("caeNote").textContent = "k / solde CAE : non disponibles (bloc cae vide).";
     return;
   }
   let out = "";
@@ -351,7 +349,7 @@ function renderCae(cae) {
     }
   });
   svg.innerHTML = out;
-  $("caeNote").textContent = (k.length ? k.length + " mois de coefficient k" : "k n/a") + " · " + (solde.length ? solde.length + " mois de solde CAE" : "solde n/a") + ".";
+  $("caeNote").textContent = (k.length ? k.length + " mois de k" : "") + (k.length && solde.length ? " · " : "") + (solde.length ? solde.length + " mois de solde" : "") + (k.length || solde.length ? "" : "n/a");
 }
 
 function renderTable(stats, daPts) {
@@ -397,7 +395,7 @@ function render() {
     let maxDay = ds[0];
     for (const d of ds) if (d.max > maxDay.max) maxDay = d;
     const neg = ds.reduce((a, d) => a + d.neg, 0);
-    $("ledeStats").textContent = preR.length + " points PRE sur la période · " + ds.length + " jours · jour max : " + maxDay.day + " (" + fr2(maxDay.max) + " €/MWh) · " + neg + " valeurs négatives.";
+    $("ledeStats").textContent = preR.length + " pts · " + ds.length + " j · max " + maxDay.day + " = " + fr2(maxDay.max) + " €/MWh · " + neg + " négatives";
   } else {
     $("ledeStats").textContent = "Aucune donnée PRE sur la période.";
   }
@@ -412,8 +410,8 @@ function majBadges(preAt) {
   let lastT = 0;
   for (const p of state.pre) if (p[0] > lastT) lastT = p[0];
   const lastDay = lastT ? dayHour(lastT).day : null;
-  $("fresh").textContent = (preAt ? "data/pre_fr.json généré le " + new Date(preAt).toLocaleString("fr-FR") + " · " : "") +
-    (lastDay ? "PRE jusqu'au " + lastDay + " · " : "") + "affichage Europe/Paris, stockage UTC (epoch)";
+  $("fresh").textContent = (preAt ? "pre_fr.json du " + new Date(preAt).toLocaleString("fr-FR") + " · " : "") +
+    (lastDay ? "jusqu'au " + lastDay : "");
 }
 async function load() {
   const diag = [];
