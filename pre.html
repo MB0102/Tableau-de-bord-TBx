@@ -76,6 +76,10 @@
   <svg id="cTb" viewBox="0 0 980 240" role="img" aria-label="PRE moyen journalier vs TB1 et TB2 day-ahead"></svg>
   <p class="note" id="tbNote">Lecture RE/BESS : TB2 = valeur d'arbitrage spot (€/MWh/j) · bande bleue = plage min–max du PRE 15 min (coût de l'écart) · ligne bleue = PRE moyen.</p>
 
+  <h2>Seuil de décision au pas 15 min : PRE vs spot DA</h2>
+  <svg id="cDec" viewBox="0 0 980 300" role="img" aria-label="Nuage PRE vs spot DA au pas 15 min, avec diagonale"></svg>
+  <p class="note" id="decNote">Chaque point = un créneau 15 min (PRE, spot DA). Au-dessus de la diagonale : PRE &gt; spot → couvrir l'écart avec le BESS coûte moins cher que payer le PRE.</p>
+
   <h2>Statistiques journalières</h2>
   <div class="scroll">
   <table id="tbl">
@@ -393,6 +397,48 @@ function renderTb(dTB, dPre) {
   $("tbNote").textContent = n + " j · dernier jour : TB2 " + fr1(tb2[n - 1]) + " · PRE moy " + fr1(preM[n - 1]) + " · PRE max " + fr1(Math.max(...rows.map(d => preMap.get(d.day).max))) + " €/MWh · TB2 max " + fr1(tb2[mi]) + " €/MWh/j";
 }
 
+function renderDec(prePts, daPts) {
+  const svg = $("cDec");
+  const W = 980, left = 52, right = 16, top = 18, bot = 34, H = 300;
+  svg.setAttribute("viewBox", "0 0 " + W + " " + H);
+  const daMap = new Map(daPts.map(p => [p[0], p[1]]));
+  let pairs = prePts.filter(p => daMap.has(p[0]));
+  if (!pairs.length) {
+    svg.innerHTML = el("text", { x: W / 2, y: H / 2, "text-anchor": "middle", "font-size": 13, fill: "#9a6700" }, "Pas de recouvrement PRE / spot DA sur la période.");
+    $("decNote").textContent = "Aucun point commun PRE/DA sur la période.";
+    return;
+  }
+  if (pairs.length > 1500) { const st = Math.ceil(pairs.length / 1500); pairs = pairs.filter((_, i) => i % st === 0); }
+  const n = pairs.length, plotW = W - left - right, plotH = H - top - bot;
+  const x = v => left + plotW * v, y = v => top + plotH - plotH * v;
+  let min = 0, max = 0;
+  for (const p of pairs) { min = Math.min(min, p[1], daMap.get(p[0])); max = Math.max(max, p[1], daMap.get(p[0])); }
+  const span = max - min || 1; min -= span * 0.05; max += span * 0.05;
+  const X = v => left + (v - min) / (max - min) * plotW, Y = v => top + plotH - (v - min) / (max - min) * plotH;
+  let out = axes("", left, plotW, Y, min, max, uniq([min, max, 0].concat(niceTicks(min, max, 4))));
+  out += el("text", { x: left - 8, y: (top - 6).toString(), "font-size": 10, fill: "#666" }, "");
+  // diagonale y = x
+  out += el("line", { x1: X(min).toFixed(1), y1: Y(min).toFixed(1), x2: X(max).toFixed(1), y2: Y(max).toFixed(1), stroke: "#999", "stroke-width": 1, "stroke-dasharray": "4 3" });
+  out += el("text", { x: X(max) - 4, y: Y(max) - 6, "text-anchor": "end", "font-size": 10, fill: "#999" }, "PRE = spot");
+  // axe X (spot)
+  out += el("line", { x1: X(min), y1: top + plotH, x2: X(max), y2: top + plotH, stroke: INK, "stroke-width": 1 });
+  for (const t of uniq([min, max, 0].concat(niceTicks(min, max, 3)))) {
+    out += el("text", { x: X(t).toFixed(1), y: top + plotH + 14, "text-anchor": "middle", "font-size": 10, fill: "#666" }, fr0(t));
+  }
+  out += el("text", { x: left + plotW / 2, y: H - 4, "text-anchor": "middle", "font-size": 10.5, fill: "#666" }, "spot DA (€/MWh)");
+  out += el("text", { x: 12, y: top + plotH / 2, "text-anchor": "middle", "font-size": 10.5, fill: "#666", transform: "rotate(-90 12 " + (top + plotH / 2) + ")" }, "PRE (€/MWh)");
+  // points : au-dessus de la diagonale en rouge (PRE>spot), sinon bleu
+  let above = 0;
+  for (const p of pairs) {
+    const d = daMap.get(p[0]);
+    const over = p[1] > d;
+    if (over) above++;
+    out += el("circle", { cx: X(d).toFixed(1), cy: Y(p[1]).toFixed(1), r: 2.2, fill: over ? "#b42318" : ACCENT, "fill-opacity": 0.55 });
+  }
+  svg.innerHTML = out;
+  $("decNote").textContent = n + " créneaux · " + above + " (" + Math.round(100 * above / n) + " %) au-dessus de la diagonale : PRE > spot → le BESS couvre l'écart moins cher que le PRE.";
+}
+
 function renderTable(stats, daPts) {
   const daMap = new Map();
   for (const [t, p] of daPts) {
@@ -429,6 +475,7 @@ function render() {
   renderPre(aggPre, aggUp, aggDown);
   renderVs(aggPre, aggDa);
   renderTb(dailyTB(daR, +$("gran").value), dailyStats(preR));
+  renderDec(aggPre, aggDa);
   renderTable(dailyStats(preR), daR);
   // lede stats
   if (preR.length) {
