@@ -66,7 +66,7 @@
 
   <h2>PRE (€/MWh) au pas de marché</h2>
   <svg id="cPre" viewBox="0 0 980 260" role="img" aria-label="Courbe du prix de règlement des écarts"></svg>
-  <p class="note" id="preNote">Europe/Paris · max annoté. Vert = hausse, rouge = baisse (si publiées).</p>
+  <p class="note" id="preNote">Europe/Paris · max annoté.</p>
 
   <h2>PRE vs spot DA</h2>
   <svg id="cVs" viewBox="0 0 980 380" role="img" aria-label="PRE superposé au spot day-ahead, et spread PRE moins spot"></svg>
@@ -246,28 +246,13 @@ function renderPre(pts, upPts, downPts) {
   const x = i => left + (n === 1 ? plotW / 2 : i * plotW / (n - 1));
   let min = Math.min(0, ...pts.map(p => p[1]));
   let max = Math.max(0, ...pts.map(p => p[1]));
-  if (upPts.length) { min = Math.min(min, ...upPts.map(p => p[1])); max = Math.max(max, ...upPts.map(p => p[1])); }
-  if (downPts.length) { min = Math.min(min, ...downPts.map(p => p[1])); max = Math.max(max, ...downPts.map(p => p[1])); }
   if (max - min < 1e-9) { min -= 1; max += 1; }
   const y = v => top + plotH - (v - min) / (max - min) * plotH;
-  const idxOf = new Map(pts.map((p, i) => [p[0], i]));
   let out = "";
   out = axes(out, left, plotW, y, min, max, uniq([min, max, 0].concat(niceTicks(min, max, 4))));
   out += el("line", { x1: left, y1: y(0).toFixed(1), x2: left + plotW, y2: y(0).toFixed(1), stroke: INK, "stroke-width": 1 });
   out += xLabels(out, pts, x, top + plotH, left, plotW, n);
   out += linePath(pts.map(p => p[1]), x, y, INK, 1.5);
-  if (downPts.length) out += linePath(downPts.map(p => p[1]), i => x(idxOf.get(downPts[i][0]) || i), y, DOWN, 2.8);
-  if (upPts.length) out += linePath(upPts.map(p => p[1]), i => x(idxOf.get(upPts[i][0]) || i), y, UP, 2.8);
-  // légende en haut du panneau : distingue PRE (noir) des hausses (vert) / baisses (rouge)
-  const leg = [["PRE", INK]];
-  if (upPts.length) leg.push(["hausse", UP]);
-  if (downPts.length) leg.push(["baisse", DOWN]);
-  let lx = left + 2;
-  for (const [lab, col] of leg) {
-    out += el("line", { x1: lx.toFixed(1), y1: 10, x2: (lx + 18).toFixed(1), y2: 10, stroke: col, "stroke-width": 2.5 });
-    out += el("text", { x: (lx + 22).toFixed(1), y: 13.5, "font-size": 10.5, fill: col }, lab);
-    lx += 22 + lab.length * 6.2 + 20;
-  }
   // annotation du max de la période
   let mi = 0;
   for (let i = 1; i < n; i++) if (pts[i][1] > pts[mi][1]) mi = i;
@@ -304,7 +289,7 @@ function renderVs(prePts, daPts) {
   const daV = pairs.map(p => daMap.get(p[0]));
   const spV = pairs.map((p, i) => p[1] - daV[i]);
   let out = "";
-  [["PRE vs spot DA (€/MWh)", preV.concat(daV), 0, INK, ACCENT], ["Spread PRE − spot (€/MWh) · spread(t) = PRE(t) − spot DA(t) au même pas", spV, 1, INK, null]].forEach((cfg, pi) => {
+  [["PRE vs spot DA (€/MWh)", preV.concat(daV), 0, INK, ACCENT], ["Spread PRE − spot (€/MWh)", spV, 1, INK, null]].forEach((cfg, pi) => {
     const y0 = top + pi * (panelH + gap);
     let min = Math.min(0, ...cfg[1]), max = Math.max(0, ...cfg[1]);
     if (max - min < 1e-9) { min -= 1; max += 1; }
