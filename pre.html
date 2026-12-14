@@ -78,7 +78,7 @@
 
   <h2>Seuil de décision au pas 15 min : PRE vs spot DA</h2>
   <svg id="cDec" viewBox="0 0 980 300" role="img" aria-label="Nuage PRE vs spot DA au pas 15 min, avec diagonale"></svg>
-  <p class="note" id="decNote">Chaque point = un créneau 15 min (PRE, spot DA). Au-dessus de la diagonale : PRE &gt; spot → couvrir l'écart avec le BESS coûte moins cher que payer le PRE.</p>
+  <p class="note" id="decNote">Chaque point = un créneau 15 min (PRE, spot DA). Justification : sans action, l'écart est réglé par RTE au PRE (coût = PRE €/MWh) ; avec le BESS, on évite ce paiement et l'énergie de la batterie est valorisée au spot DA, prix auquel elle a été achetée. Donc au-dessus de la diagonale (PRE &gt; spot), le BESS couvre l'écart moins cher que le PRE — hors pertes de rendement (seuil réel : PRE &gt; spot / η, η ≈ 0,9).</p>
 
   <h2>Statistiques journalières</h2>
   <div class="scroll">
@@ -436,7 +436,7 @@ function renderDec(prePts, daPts) {
     out += el("circle", { cx: X(d).toFixed(1), cy: Y(p[1]).toFixed(1), r: 2.2, fill: over ? "#b42318" : ACCENT, "fill-opacity": 0.55 });
   }
   svg.innerHTML = out;
-  $("decNote").textContent = n + " créneaux · " + above + " (" + Math.round(100 * above / n) + " %) au-dessus de la diagonale : PRE > spot → le BESS couvre l'écart moins cher que le PRE.";
+  $("decNote").textContent = n + " créneaux · " + above + " (" + Math.round(100 * above / n) + " %) au-dessus de la diagonale (PRE > spot) : le BESS couvre l'écart moins cher que le PRE, payé sinon PRE €/MWh à RTE contre une énergie batterie valorisée au spot DA.";
 }
 
 function renderTable(stats, daPts) {
